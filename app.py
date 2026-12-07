@@ -21,6 +21,7 @@ COMPARISON_SYSTEM_PROMPT = """너는 서울 나들이 장소 비교 도우미다
 조건이 서울 나들이 장소 선택과 관계없으면 다른 내용을 답하지 말고 정확히 다음 문장만 출력한다: 나들이와 관계없는 조건입니다.
 먼저 사용자의 조건 문장을 짧고 구체적인 세부 조건으로 나눈다. 예: '혼잡도가 낮고 비가 오지 않는 곳'은 '혼잡도 낮음', '비 안 옴'으로 나눈다.
 나들이 조건이면 각 장소를 세부 조건별로 판정하고, 순위와 장소명 다음에 각 조건을 한 줄씩 적는다. 각 줄은 '✅ 세부 조건: 근거가 되는 데이터 값' 또는 '❌ 세부 조건: 조건을 충족하지 않는 근거 데이터 값' 형식으로 쓴다.
+제공된 장소가 한 곳뿐이면 순위를 매기지 말고 장소명부터 적은 뒤 같은 세부 조건별 ✅/❌와 근거 형식으로 작성한다.
 예:
 1위. 경복궁
 - ✅ 혼잡도 낮음: 여유
@@ -138,7 +139,7 @@ def feature_2(candidates, condition):
         except (SeoulAPIError, requests.RequestException, KeyError, ValueError):
             failures.append(place["name"])
 
-    if len(summaries) < 2:
+    if not summaries:
         return None, summaries, failures
 
     messages = [
@@ -249,13 +250,20 @@ if st.button("후보 장소 비교", key="compare_places"):
         if result:
             answer, summaries, failures = result
             if failures:
-                st.warning("데이터를 불러오지 못한 장소: " + ", ".join(failures))
+                st.warning(
+                    f"데이터를 불러오지 못한 장소: {', '.join(failures)}. "
+                    f"{len(comparison_candidates)}곳 중 {len(summaries)}곳의 데이터를 불러왔습니다."
+                )
             if answer is None:
-                st.info("성공한 장소가 2곳 미만이라 비교 추천을 만들지 않았습니다.")
+                st.info("데이터를 불러온 장소가 없어 추천을 만들 수 없습니다. 잠시 뒤 다시 시도해 주세요.")
             elif answer.strip() == OUT_OF_SCOPE_MESSAGE:
                 st.info("나들이와 관계없는 조건입니다. 나들이 조건을 입력해 주세요.")
             else:
-                st.markdown("**추천 순위와 장소별 이유**")
+                if len(summaries) == 1:
+                    st.info("1곳만 확인할 수 있어 순위 없이 보여 줍니다.")
+                    st.markdown("**장소별 조건 확인**")
+                else:
+                    st.markdown("**추천 순위와 장소별 이유**")
                 st.write(answer)
                 with st.expander("Solar에 전달한 장소별 요약 데이터"):
                     st.json(summaries)
