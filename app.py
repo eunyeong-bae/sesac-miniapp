@@ -16,6 +16,12 @@ from solar import chat
 SYSTEM_PROMPT = """너는 서울 나들이 판단 도우미다. 사용자에게 제공된 장소의 실시간 요약 데이터만 근거로 답한다.
 혼잡도 단계와 날씨를 각각 설명하고, 지금 나들이하기 좋은지 판단한 뒤 데이터에 근거한 이유를 한국어로 알려 준다.
 요약 데이터에 없는 수치나 사실을 만들지 않는다. 정보가 없으면 확인할 수 없다고 말한다."""
+COMPARISON_SYSTEM_PROMPT = """너는 서울 나들이 장소 비교 도우미다. 사용자가 입력한 조건과 제공된 장소별 실시간 요약 데이터만 근거로 장소를 비교한다.
+조건이 서울 나들이 장소 선택과 관계없으면 다른 내용을 답하지 말고 정확히 다음 문장만 출력한다: 나들이와 관계없는 조건입니다.
+나들이 조건이면 장소를 추천 순위대로 정리하고, 각 장소마다 혼잡도 단계와 날씨를 언급하며 조건에 비춘 이유를 한국어로 설명한다.
+모든 조건을 만족하는 장소가 없어도 조건에 가장 가까운 순서로 추천 순위를 매기고, 각 장소마다 만족하지 못한 조건을 함께 밝힌다.
+요약 데이터에 없는 수치나 사실을 만들지 않는다. 정보가 없으면 확인할 수 없다고 말한다."""
+OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 MODEL = "solar-mini-4-5"
 TEMPERATURE = 0.3  # 낮을수록 같은 입력에 비슷한 답이 나옵니다
 MAX_TOKENS = 1200  # 답 길이의 상한(토큰 수). 작으면 답이 중간에 잘립니다
@@ -114,6 +120,31 @@ def feature_1(place_code, place_name):
     return answer, summary
 
 
+def feature_2(candidates, condition):
+    summaries = []
+    failures = []
+    for place in candidates:
+        try:
+            citydata = get_citydata(place["code"])
+            summaries.append(summarize_citydata(place["name"], citydata))
+        except (SeoulAPIError, requests.RequestException, KeyError, ValueError):
+            failures.append(place["name"])
+
+    if len(summaries) < 2:
+        return None, summaries, failures
+
+    messages = [
+        {"role": "system", "content": COMPARISON_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": f"나들이 조건: {condition}\n장소별 실시간 요약 데이터:\n{summaries}",
+        },
+    ]
+    result = chat(messages, model=MODEL, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
+    answer = result["choices"][0]["message"]["content"]
+    return answer, summaries, failures
+
+
 def error_text(error):
     # 호출 실패를 상태 코드별 한글 안내로 바꿉니다
     if isinstance(error, requests.HTTPError):
@@ -192,3 +223,36 @@ if st.button("실시간 나들이 정보 확인", type="primary"):
             st.write(answer)
             with st.expander("Solar에 전달한 실시간 요약 데이터"):
                 st.json(summary)
+
+st.subheader("후보 장소 비교")
+comparison_candidates = st.multiselect(
+    "비교할 후보 장소 (2~3곳)",
+    places,
+    format_func=lambda place: place["name"],
+    key="comparison_candidates",
+)
+comparison_condition = st.text_input(
+    "원하는 나들이 조건",
+    placeholder="예: 혼잡도가 낮고 비가 오지 않는 곳",
+)
+
+if st.button("후보 장소 비교", key="compare_places"):
+    if not comparison_candidates or not comparison_condition.strip():
+        st.info("후보 장소와 나들이 조건을 모두 입력해 주세요.")
+    elif not 2 <= len(comparison_candidates) <= 3:
+        st.info("비교할 후보 장소를 2~3곳 골라 주세요.")
+    else:
+        result = run_feature(feature_2, comparison_candidates, comparison_condition.strip())
+        if result:
+            answer, summaries, failures = result
+            if failures:
+                st.warning("데이터를 불러오지 못한 장소: " + ", ".join(failures))
+            if answer is None:
+                st.info("성공한 장소가 2곳 미만이라 비교 추천을 만들지 않았습니다.")
+            elif answer.strip() == OUT_OF_SCOPE_MESSAGE:
+                st.info("나들이와 관계없는 조건입니다. 나들이 조건을 입력해 주세요.")
+            else:
+                st.markdown("**추천 순위와 장소별 이유**")
+                st.write(answer)
+                with st.expander("Solar에 전달한 장소별 요약 데이터"):
+                    st.json(summaries)
