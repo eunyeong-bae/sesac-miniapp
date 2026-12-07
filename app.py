@@ -190,8 +190,8 @@ def run_feature(feature, *inputs):
 load_dotenv(".env", override=True)  # 화면을 다시 그릴 때마다 .env 를 다시 읽습니다
 
 # 바꿀 자리: 화면 글(탭 제목, 제목, 설명, 입력 칸 이름, 버튼 글자, 안내 문장)
-st.set_page_config(page_title="서울 실시간 나들이")
-st.title("서울 실시간 나들이")
+st.set_page_config(page_title="서울 나들이 타이밍")
+st.title("서울 나들이 타이밍")
 st.write("서울 주요 장소의 실시간 혼잡도와 날씨를 확인하고, 지금 가기 좋은지 살펴봅니다.")
 
 try:
