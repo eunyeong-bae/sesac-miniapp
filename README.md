@@ -7,6 +7,7 @@
 ## 공개 URL
 
 https://sesac-miniapp-dinxtpslndzdwd8wegx7af.streamlit.app/
+https://sesac-miniapp-presentation.vercel.app/
 
 ## 파일 안내
 
