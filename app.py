@@ -91,6 +91,7 @@ def get_citydata(place_code):
 def summarize_citydata(place_name, citydata):
     population = first_record(citydata.get("LIVE_PPLTN_STTS"))
     weather = first_record(citydata.get("WEATHER_STTS"))
+    weather_forecast = first_record(weather.get("FCST24HOURS"))
     fields = [
         ("혼잡도 단계", population, "AREA_CONGEST_LVL"),
         ("혼잡도 설명", population, "AREA_CONGEST_MSG"),
@@ -103,6 +104,7 @@ def summarize_citydata(place_name, citydata):
         ("초미세먼지", weather, "PM25"),
         ("미세먼지", weather, "PM10"),
         ("날씨 정보 기준 시각", weather, "WEATHER_TIME"),
+        ("날씨 예보 하늘 상태", weather_forecast, "SKY_STTS"),
     ]
     summary = {"장소명": place_name}
     for label, source, key in fields:
@@ -112,6 +114,20 @@ def summarize_citydata(place_name, citydata):
     if len(summary) == 1:
         raise SeoulAPIError("서울시 응답에 혼잡도와 날씨 정보가 없습니다.")
     return summary
+
+
+def weather_theme(summary):
+    """강수 형태와 예보 하늘 상태로 배너 테마를 정합니다."""
+    precipitation = str(summary.get("강수 형태", "")).strip().lower()
+    sky_status = str(summary.get("날씨 예보 하늘 상태", "")).strip().lower()
+
+    if "눈" in precipitation:
+        return "눈", "❄️", "#EFF5FB", "#243B53"
+    if any(word in precipitation for word in ("비", "소나기", "빗방울", "rain")):
+        return "비", "🌧", "#EAF4FF", "#173B63"
+    if any(word in sky_status for word in ("흐림", "구름", "cloud")):
+        return "흐림", "☁️", "#F1F3F5", "#343A40"
+    return "맑음", "☀️", "#FFF6D9", "#594300"
 
 
 def summarize_forecasts(citydata):
@@ -243,6 +259,8 @@ load_dotenv(".env", override=True)  # 화면을 다시 그릴 때마다 .env 를
 # 바꿀 자리: 화면 글(탭 제목, 제목, 설명, 입력 칸 이름, 버튼 글자, 안내 문장)
 st.set_page_config(page_title="서울 나들이 타이밍")
 st.title("서울 나들이 타이밍")
+st.write("① 장소 하나를 골라 지금 가기 좋은지 확인하세요.")
+st.write("② 후보 2~3곳과 원하는 조건을 넣어 비교해 보세요.")
 st.write("서울 주요 장소의 실시간 혼잡도와 날씨를 확인하고, 지금 가기 좋은지 살펴봅니다.")
 
 try:
@@ -280,14 +298,28 @@ if notice := st.session_state.get("feature_1_notice"):
 
 if saved_result := st.session_state.get("feature_1_result"):
     st.subheader(f"{saved_result['place_name']} 나들이 판단")
-    st.markdown("**실시간 현황**")
-    congestion_col, temperature_col = st.columns(2)
-    congestion_col.metric("혼잡도", saved_result["summary"].get("혼잡도 단계", "정보 없음"))
+    weather_label, weather_icon, weather_background, weather_foreground = weather_theme(saved_result["summary"])
+    st.markdown(
+        f'<div style="background:{weather_background}; color:{weather_foreground}; '
+        f'padding:0.65rem 0.9rem; border-radius:0.5rem; font-weight:600; line-height:1.4; '
+        f'margin-bottom:0.75rem">{weather_icon} {weather_label}</div>',
+        unsafe_allow_html=True,
+    )
+    congestion_col, temperature_col, recommendation_col = st.columns(3)
+    with congestion_col.container(border=True):
+        st.markdown("**혼잡도**")
+        st.write(saved_result["summary"].get("혼잡도 단계", "정보 없음"))
     temperature = saved_result["summary"].get("기온")
     temperature_value = f"{temperature} ℃" if temperature is not None else "정보 없음"
-    temperature_col.metric("기온", temperature_value)
-    st.markdown("**지금 가기 좋은지와 이유**")
-    st.write(saved_result["answer"])
+    with temperature_col.container(border=True):
+        st.markdown("**기온**")
+        st.write(temperature_value)
+    with recommendation_col.container(border=True):
+        st.markdown("**추천 방문 시간**")
+        st.write(saved_result["summary"].get("추천 방문 시간") or "예측 없음")
+    with st.container(border=True):
+        st.markdown("**지금 가기 좋은지와 이유**")
+        st.write(saved_result["answer"])
     forecasts = saved_result.get("forecasts", [])
     if forecasts:
         st.markdown("**시간대별 혼잡 예측**")
@@ -300,37 +332,50 @@ if saved_result := st.session_state.get("feature_1_result"):
         for forecast in forecasts:
             forecast_time = forecast["시각"]
             label = f"{forecast_time.hour}시"
-            if forecast_time.date() > previous_date:
-                label += "(다음 날)"
+            date_changed = forecast_time.date() > previous_date
             previous_date = forecast_time.date()
             chart_rows.append({
                 "시각": label,
                 "예측 인구(최대)": forecast["예측 인구 최대"],
                 "추천": forecast["추천"],
+                "날짜 변경": date_changed,
             })
         st.vega_lite_chart(
             {
                 "data": {"values": chart_rows},
-                "mark": {"type": "bar", "size": 40},
-                "encoding": {
-                    "x": {
-                        "field": "시각",
-                        "type": "ordinal",
-                        "sort": None,
-                        "scale": {"paddingInner": 0.1, "paddingOuter": 0.05},
-                        "axis": {"title": "시각"},
+                "layer": [
+                    {
+                        "mark": {"type": "bar", "size": 40},
+                        "encoding": {
+                            "x": {
+                                "field": "시각",
+                                "type": "ordinal",
+                                "sort": None,
+                                "scale": {"paddingInner": 0.1, "paddingOuter": 0.05},
+                                "axis": {"title": "시각", "labelAngle": 0},
+                            },
+                            "y": {
+                                "field": "예측 인구(최대)",
+                                "type": "quantitative",
+                                "scale": {"zero": True},
+                                "axis": {"title": "예측 인구(최대)"},
+                            },
+                            "color": {
+                                "condition": {"test": "datum.추천", "value": "#E45756"},
+                                "value": "#4C78A8",
+                            },
+                        },
                     },
-                    "y": {
-                        "field": "예측 인구(최대)",
-                        "type": "quantitative",
-                        "scale": {"zero": True},
-                        "axis": {"title": "예측 인구(최대)"},
+                    {
+                        "transform": [{"filter": "datum['날짜 변경']"}],
+                        "mark": {"type": "text", "text": "다음 날", "dy": -10, "fontSize": 12},
+                        "encoding": {
+                            "x": {"field": "시각", "type": "ordinal", "sort": None},
+                            "y": {"field": "예측 인구(최대)", "type": "quantitative"},
+                            "color": {"value": "#333333"},
+                        },
                     },
-                    "color": {
-                        "condition": {"test": "datum.추천", "value": "#E45756"},
-                        "value": "#4C78A8",
-                    },
-                },
+                ],
             },
             use_container_width=True,
         )
@@ -338,6 +383,7 @@ if saved_result := st.session_state.get("feature_1_result"):
     with st.expander("Solar에 전달한 실시간 요약 데이터"):
         st.json(saved_result["summary"])
 
+st.divider()
 st.subheader("후보 장소 비교")
 with st.form("feature_2_form"):
     comparison_candidates = st.multiselect(

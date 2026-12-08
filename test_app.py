@@ -88,7 +88,7 @@ def run_case(app, places, test_case):
     try:
         if test_case["kind"] == "feature_1":
             place_name = test_case["places"][0]
-            answer, summary, _forecasts = app.feature_1(places[place_name], place_name)
+            answer, summary, *_ = app.feature_1(places[place_name], place_name)
         else:
             candidates = [
                 {"code": places[name], "name": name} for name in test_case["places"]
