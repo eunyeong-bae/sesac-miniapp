@@ -4,6 +4,7 @@ import csv
 import importlib
 import sys
 import types
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -22,10 +23,13 @@ class _StreamlitStub(types.ModuleType):
 
     def __init__(self):
         super().__init__("streamlit")
+        self.session_state = {}
 
     def __getattr__(self, name):
-        if name == "button":
+        if name in {"button", "form_submit_button"}:
             return lambda *args, **kwargs: False
+        if name == "form":
+            return lambda *args, **kwargs: nullcontext()
         if name in {"selectbox", "multiselect", "text_input"}:
             return lambda *args, **kwargs: None
         return lambda *args, **kwargs: None
