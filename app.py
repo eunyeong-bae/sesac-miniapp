@@ -295,18 +295,44 @@ if saved_result := st.session_state.get("feature_1_result"):
         if recommendation:
             recommended_level = saved_result["summary"].get("추천 시간 예측 혼잡도", "정보 없음")
             st.success(f"추천 방문 시간: {recommendation} · 예측 혼잡도: {recommended_level}")
-        st.bar_chart(
+        chart_rows = []
+        previous_date = forecasts[0]["시각"].date()
+        for forecast in forecasts:
+            forecast_time = forecast["시각"]
+            label = f"{forecast_time.hour}시"
+            if forecast_time.date() > previous_date:
+                label += "(다음 날)"
+            previous_date = forecast_time.date()
+            chart_rows.append({
+                "시각": label,
+                "예측 인구(최대)": forecast["예측 인구 최대"],
+                "추천": forecast["추천"],
+            })
+        st.vega_lite_chart(
             {
-                "시각": [forecast["시각"] for forecast in forecasts],
-                "예측 인구(최대)": [forecast["예측 인구 최대"] for forecast in forecasts],
-                "막대 색": ["#E45756" if forecast["추천"] else "#4C78A8" for forecast in forecasts],
+                "data": {"values": chart_rows},
+                "mark": {"type": "bar", "size": 40},
+                "encoding": {
+                    "x": {
+                        "field": "시각",
+                        "type": "ordinal",
+                        "sort": None,
+                        "scale": {"paddingInner": 0.1, "paddingOuter": 0.05},
+                        "axis": {"title": "시각"},
+                    },
+                    "y": {
+                        "field": "예측 인구(최대)",
+                        "type": "quantitative",
+                        "scale": {"zero": True},
+                        "axis": {"title": "예측 인구(최대)"},
+                    },
+                    "color": {
+                        "condition": {"test": "datum.추천", "value": "#E45756"},
+                        "value": "#4C78A8",
+                    },
+                },
             },
-            x="시각",
-            y="예측 인구(최대)",
-            color="막대 색",
-            sort=False,
-            x_label="시각",
-            y_label="예측 인구(최대)",
+            use_container_width=True,
         )
         st.caption("운영 시간은 장소마다 다르니 방문 전에 확인하세요.")
     with st.expander("Solar에 전달한 실시간 요약 데이터"):
