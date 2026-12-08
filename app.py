@@ -3,8 +3,10 @@
 # "바꿀 자리" 주석 세 곳을 내 주제에 맞게 바꿉니다.
 import csv
 import os
+from datetime import datetime, time
 from pathlib import Path
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import requests
 import streamlit as st
@@ -16,6 +18,7 @@ from solar import chat
 SYSTEM_PROMPT = """너는 서울 나들이 판단 도우미다. 사용자에게 제공된 장소의 실시간 요약 데이터만 근거로 답한다.
 제목 없이, 지금 가기 좋은지 판단하는 한 문장과 데이터에 근거한 이유 2~3개만 한국어로 답한다.
 이유를 쓸 때 혼잡도와 날씨 수치나 상태를 다시 나열하지 않는다.
+지금 혼잡도가 보통 이상이면 추천 방문 시간을 함께 안내하고, 운영 시간은 확인이 필요하다고 덧붙인다. 추천 방문 시간이 제공된 경우에만 이를 안내한다.
 요약 데이터에 없는 수치나 사실을 만들지 않는다. 정보가 없으면 확인할 수 없다고 말한다."""
 COMPARISON_SYSTEM_PROMPT = """너는 서울 나들이 장소 비교 도우미다. 사용자가 입력한 조건과 제공된 장소별 실시간 요약 데이터만 근거로 장소를 비교한다.
 조건이 서울 나들이 장소 선택과 관계없으면 다른 내용을 답하지 말고 정확히 다음 문장만 출력한다: 나들이와 관계없는 조건입니다.
@@ -111,10 +114,58 @@ def summarize_citydata(place_name, citydata):
     return summary
 
 
+def summarize_forecasts(citydata):
+    """예측 목록을 차트 데이터로 만들고, 오늘 22시 전 최저 혼잡 시간대를 고릅니다."""
+    population = first_record(citydata.get("LIVE_PPLTN_STTS"))
+    raw_forecasts = population.get("FCST_PPLTN")
+    if not isinstance(raw_forecasts, list) or not raw_forecasts:
+        return [], None
+
+    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    forecasts = []
+    candidates = []
+    congestion_order = {"여유": 0, "보통": 1, "약간 붐빔": 2, "붐빔": 3}
+
+    for item in raw_forecasts:
+        if not isinstance(item, dict):
+            continue
+        try:
+            forecast_time = datetime.fromisoformat(str(item["FCST_TIME"]).replace("Z", "+00:00"))
+            if forecast_time.tzinfo is not None:
+                forecast_time = forecast_time.astimezone(ZoneInfo("Asia/Seoul"))
+            population_min = int(item["FCST_PPLTN_MIN"])
+            population_max = int(item["FCST_PPLTN_MAX"])
+            congestion = str(item["FCST_CONGEST_LVL"]).strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        forecasts.append({
+            "시각": forecast_time,
+            "예측 인구 최소": population_min,
+            "예측 인구 최대": population_max,
+            "예측 혼잡도": congestion,
+            "추천": False,
+        })
+        if forecast_time.date() == today and forecast_time.time() < time(22, 0):
+            if congestion in congestion_order:
+                candidates.append((congestion_order[congestion], forecast_time, congestion))
+
+    if not candidates:
+        return forecasts, None
+    _, forecast_time, congestion = min(candidates, key=lambda candidate: (candidate[0], candidate[1]))
+    for forecast in forecasts:
+        if forecast["시각"] == forecast_time:
+            forecast["추천"] = True
+    return forecasts, {"추천 방문 시간": forecast_time.strftime("%H:%M"), "추천 시간 예측 혼잡도": congestion}
+
+
 # 바꿀 자리: 기능 함수 두 자리. 기능 1 은 예시입니다. 기능 2 는 같은 모양으로 이 아래에 만듭니다
 def feature_1(place_code, place_name):
     citydata = get_citydata(place_code)
     summary = summarize_citydata(place_name, citydata)
+    forecasts, recommendation = summarize_forecasts(citydata)
+    if recommendation:
+        summary.update(recommendation)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {
@@ -125,7 +176,7 @@ def feature_1(place_code, place_name):
     ]
     result = chat(messages, model=MODEL, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
     answer = result["choices"][0]["message"]["content"]
-    return answer, summary
+    return answer, summary, forecasts
 
 
 def feature_2(candidates, condition):
@@ -221,6 +272,7 @@ if feature_1_submitted:
                 "place_name": selected_place["name"],
                 "answer": result[0],
                 "summary": result[1],
+                "forecasts": result[2],
             }
 
 if notice := st.session_state.get("feature_1_notice"):
@@ -236,6 +288,27 @@ if saved_result := st.session_state.get("feature_1_result"):
     temperature_col.metric("기온", temperature_value)
     st.markdown("**지금 가기 좋은지와 이유**")
     st.write(saved_result["answer"])
+    forecasts = saved_result.get("forecasts", [])
+    if forecasts:
+        st.markdown("**시간대별 혼잡 예측**")
+        recommendation = saved_result["summary"].get("추천 방문 시간")
+        if recommendation:
+            recommended_level = saved_result["summary"].get("추천 시간 예측 혼잡도", "정보 없음")
+            st.success(f"추천 방문 시간: {recommendation} · 예측 혼잡도: {recommended_level}")
+        st.bar_chart(
+            {
+                "시각": [forecast["시각"] for forecast in forecasts],
+                "예측 인구(최대)": [forecast["예측 인구 최대"] for forecast in forecasts],
+                "막대 색": ["#E45756" if forecast["추천"] else "#4C78A8" for forecast in forecasts],
+            },
+            x="시각",
+            y="예측 인구(최대)",
+            color="막대 색",
+            sort=False,
+            x_label="시각",
+            y_label="예측 인구(최대)",
+        )
+        st.caption("운영 시간은 장소마다 다르니 방문 전에 확인하세요.")
     with st.expander("Solar에 전달한 실시간 요약 데이터"):
         st.json(saved_result["summary"])
 
