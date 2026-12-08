@@ -123,3 +123,14 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-07 | test_app.py의 dotenv 바꿔치기를 제거하고 기능 오류는 판정자 호출 없이 기록해 주세요 | test_app.py | 앱의 dotenv 자동 로딩을 허용하고 기능 실행 오류와 답변 없음은 아니요 및 근거로 즉시 반환 |
 | 2026-12-07 | requirements.md 테스트 입력 2번과 test_app.py의 확인할 점 문장을 지정한 내용으로 바꿔 주세요 | requirements.md, test_app.py | 테스트 2의 공동 순위 허용과 혼잡도·날씨 요약 데이터 일치 기준 반영 |
 | 2026-12-07 | 앱 이름을 서울 나들이 타이밍으로 바꿔 주세요 | README.md, requirements.md, app.py | README 제목, 요구사항 첫 설명, 앱 페이지 제목과 화면 제목 변경 |
+| 2026-12-08 | requirements.md와 README.md를 바탕으로 서울 나들이 타이밍 발표 슬라이드를 HTML로 만들어 주세요 | presentation/index.html | 16:9 기준 5장 발표 자료, 시스템 흐름도와 검증 차트, 키보드·클릭 탐색 구현 |
+| 2026-12-08 | 3장 카드 아래에 구현 근거를 넣고 다른 장은 유지해 주세요 | presentation/index.html | 3장에 11개 필드 요약 비교, SYSTEM_PROMPT 인용, 빈 입력 처리 코드를 추가하고 카드 높이를 내용에 맞춤 |
+| 2026-12-08 | 3장의 세 카드 높이를 맞추고 SYSTEM_PROMPT와 빈 입력 근거를 보강해 주세요 | presentation/index.html | 같은 높이의 카드에 두 번째 규칙 인용과 설명을 추가하고 빈 입력 코드를 정돈해 호출 비용 절감 근거를 표시 |
+| 2026-12-08 | 4장 오른쪽 카드에 반려 예시와 배포 후 발견 사항을 추가해 주세요 | presentation/index.html | 리뷰 반려 사례와 모바일 결과 유지 문제 및 st.form·st.session_state 개선 방향 추가 |
+| 2026-12-08 | 시연 1 카드에 answer.png와 data.png를 나란히 놓고 같은 값을 표시해 주세요 | presentation/index.html | 혼잡도·기온·강수 형태를 같은 색 테두리로 연결하고 답과 요약 데이터 대조 안내 추가 |
+| 2026-12-08 | 5장 시연 1 카드 이미지를 presentation/image 경로로 적용해 주세요 | presentation/index.html, presentation/image/answer.png, presentation/image/data.png | 이미지를 요청 경로에 준비하고 5장 카드의 이미지 참조를 단수형 폴더로 변경 |
+| 2026-12-08 | 5장 시연 1 카드를 전체 이미지와 한 문장으로 다시 정리해 주세요 | presentation/index.html | 이미지 테두리·범례를 제거하고 원본 비율로 전체 표시, 하단 중복 문장 삭제 |
+| 2026-12-08 | 5장 시연 1 이미지를 원본 비율로 전체 표시하고 문장 겹침을 확인해 주세요 | presentation/index.html | 두 이미지가 잘리지 않도록 비율을 유지하고, 이미지 테두리·범례 및 하단 중복 문장을 제거 |
+| 2026-12-08 | 4장 배포 후 발견 문장을 지우고 3장 빈 입력 코드를 짧게 바꿔 주세요 | presentation/index.html | 4장 순위 누락 문장 삭제, 3장 코드 블록을 발표용 두 줄로 축약 |
+| 2026-12-08 | 5장 시연 카드에 feature2 답변과 요약 데이터 표를 넣고 16:9 화면에 맞춰 주세요 | presentation/index.html, presentation/image/feature2_answer.png | 시연 1 제목 변경, 시연 2 답변과 강조 표 추가, 16:9 무대에 맞게 화면 비율 조정 |
+| 2026-12-08 | 5장 이미지 크기를 키우고 클릭 확대·닫기 동작을 추가해 주세요 | presentation/index.html | 카드 제목과 이미지 간격을 줄이고 5장 이미지를 클릭 확대, 바깥 클릭·Esc 닫기 및 장 이동 방지 구현 |

@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>서울 나들이 타이밍 | 발표</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root{font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#10314b;background:#b9e4ff;font-synthesis:none;text-rendering:optimizeLegibility}
+    *{box-sizing:border-box}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;word-break:keep-all}
+    body{background:linear-gradient(135deg,#bfeaff 0%,#e7f7ff 48%,#a9dcff 100%)}
+    .deck{width:min(100vw,177.7778vh);height:min(100vh,56.25vw);position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);overflow:hidden;container-type:size}
+    .slide{position:absolute;inset:0;display:none;padding:5.2cqh 6.3cqw 7.2cqh;}
+    .slide.active{display:flex;flex-direction:column;animation:appear .22s ease-out}
+    @keyframes appear{from{opacity:.65;transform:translateY(5px)}to{opacity:1;transform:none}}
+    .eyebrow{font-size:clamp(15px,1.15cqw,21px);font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#1683bd;margin-bottom:1.2cqh}
+    h1,h2,p{margin:0}
+    h1{font-size:clamp(48px,6.3cqw,104px);line-height:1.03;letter-spacing:-.055em;font-weight:850}
+    h2{font-size:clamp(38px,4.3cqw,70px);letter-spacing:-.045em;line-height:1.08;font-weight:850}
+    .subtitle{font-size:clamp(22px,2.1cqw,36px);line-height:1.35;color:#46677e;margin-top:2cqh;font-weight:600}
+    .white-card{background:rgba(255,255,255,.95);border:1px solid rgba(255,255,255,.88);border-radius:26px;box-shadow:0 18px 50px rgba(31,108,153,.13);transition:transform .22s ease,box-shadow .22s ease}
+    .white-card:hover{transform:translateY(-5px);box-shadow:0 24px 58px rgba(31,108,153,.19)}
+    .tag{display:inline-flex;padding:.55em .9em;border-radius:999px;background:#e7f6ff;color:#087db8;font-size:clamp(15px,1.2cqw,21px);font-weight:800}
+    .slide-footer{margin-top:auto;font-size:clamp(14px,1cqw,18px);font-weight:700;color:#68879a}
+    /* 1 */
+    .cover{justify-content:center;}
+    .cover h1{max-width:950px;color:#0b4168}
+    .cover .subtitle{max-width:840px}
+    .cover-content{display:grid;grid-template-columns:1.08fr .92fr;align-items:center;gap:5cqw;margin-top:5cqh}
+    .problem-card{padding:3.4cqh 3cqw}
+    .problem-card h3{font-size:clamp(22px,2cqw,34px);margin-bottom:2.4cqh}
+    .problem-list{display:flex;gap:12px;margin:0 0 2.5cqh;padding:0;list-style:none}
+    .problem-list li{flex:1;text-align:center;padding:1.6cqh .8cqw;border-radius:16px;background:#eef8ff;font-size:clamp(18px,1.65cqw,27px);font-weight:800;color:#1e638e}
+    .arrow-note{font-size:clamp(18px,1.45cqw,25px);line-height:1.4;color:#54768c}
+    .sky-art{width:100%;max-height:38cqh;filter:drop-shadow(0 15px 25px rgba(65,149,196,.14))}
+    /* 2 */
+    .content-slide{gap:3cqh}
+    .feature-grid{display:grid;grid-template-columns:1fr 1fr;gap:2cqw;flex:1;align-items:stretch}
+    .feature{padding:3.4cqh 2.5cqw;display:flex;flex-direction:column;justify-content:center;gap:2.4cqh}
+    .feature h3{font-size:clamp(24px,2.3cqw,38px);line-height:1.15}
+    .flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:1cqw}
+    .flow-box{min-height:105px;background:#f1f9ff;border-radius:18px;padding:1.8cqh 1.1cqw;display:flex;align-items:center;justify-content:center;text-align:center;font-size:clamp(18px,1.55cqw,26px);font-weight:750;line-height:1.3}
+    .flow-arrow{font-size:34px;color:#35a2d7;font-weight:800}
+    .feature-note{font-size:clamp(18px,1.45cqw,24px);color:#536e81;line-height:1.4}
+    /* 3 */
+    .implementation{gap:2cqh}
+    .system-card{padding:1.7cqh 1.5cqw}
+    .system-svg{width:100%;height:21cqh;display:block}
+    .impl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.4cqw;align-items:stretch}
+    .impl-card{padding:1.7cqh 1.45cqw;display:flex;flex-direction:column;gap:.8cqh}
+    .impl-num{font-size:clamp(27px,2.5cqw,40px);font-weight:900;color:#2b9bd0;line-height:1}
+    .impl-card h3{font-size:clamp(19px,1.55cqw,26px);line-height:1.2}
+    .impl-card p{font-size:clamp(15px,1.12cqw,19px);line-height:1.35;color:#557286}
+    .evidence-flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.5cqw;margin-top:.4cqh}
+    .evidence-flow span{font-size:clamp(15px,1.08cqw,18px);font-weight:750;line-height:1.3;color:#245875;background:#edf8ff;border-radius:10px;padding:.85cqh .65cqw;text-align:center}
+    .evidence-flow b{font-size:22px;color:#2998cd}
+    .evidence-reason{font-size:clamp(14px,1cqw,17px)!important;line-height:1.3!important;color:#557286}
+    .impl-card pre{white-space:pre-wrap;overflow-wrap:normal;word-break:keep-all;margin:.4cqh 0 0;padding:1.1cqh .9cqw;background:#eef7fc;border-left:4px solid #47a9d6;border-radius:8px;color:#16435e;font:600 clamp(14px,1cqw,17px)/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+    .impl-card blockquote{margin:.4cqh 0 0;padding:1.1cqh .9cqw;background:#eef7fc;border-left:4px solid #47a9d6;border-radius:8px;color:#16435e;font:600 clamp(14px,1cqw,17px)/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+    .impl-explanation{margin-top:.6cqh;font-size:clamp(14px,1cqw,17px)!important;line-height:1.35!important;color:#557286}
+    /* 4 */
+    .verify-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:2cqw;flex:1;min-height:0}
+    .verify-left{display:grid;grid-template-rows:1fr auto;gap:1.5cqh;min-height:0}
+    .result-card,.chart-card,.improve-card{padding:2.2cqh 2cqw}
+    .result-card h3,.chart-card h3,.improve-card h3{font-size:clamp(20px,1.7cqw,29px);margin-bottom:1.2cqh}
+    .result-summary{display:flex;align-items:baseline;gap:1cqw;margin-bottom:1.4cqh}
+    .result-summary strong{font-size:clamp(36px,4cqw,64px);color:#087db8}
+    .result-summary span{font-size:clamp(18px,1.4cqw,24px);color:#557286;font-weight:700}
+    .test-mini{font-size:clamp(15px,1.1cqw,19px);color:#536d7e;line-height:1.45}
+    .test-mini b{color:#163e58}
+    .review-count{display:flex;gap:1.5cqw;margin-top:1cqh;font-size:clamp(16px,1.2cqw,20px);font-weight:750}
+    .review-count span:first-child{color:#137d55}.review-count span:last-child{color:#7c8b96}
+    .chart-wrap{height:20cqh;min-height:145px}
+    .improve-card{margin-top:1.5cqh}
+    .improve-card ul{margin:0;padding-left:1.2em;font-size:clamp(16px,1.18cqw,20px);line-height:1.45;color:#536d7e}
+    .improve-card li+li{margin-top:.6cqh}
+    .improve-detail{margin-top:1.6cqh;padding-top:1.2cqh;border-top:1px solid #e1edf4}
+    .improve-detail h4{margin:0 0 .5cqh;font-size:clamp(15px,1.12cqw,19px);color:#1683bd}
+    .improve-detail p{margin:0;font-size:clamp(15px,1.08cqw,18px);line-height:1.4;color:#536d7e}
+    .improve-detail+.improve-detail{margin-top:1.2cqh}
+    /* 5 */
+    .demo-grid{display:grid;grid-template-columns:1.04fr .96fr;grid-template-rows:minmax(0,1fr);gap:1.7cqw;flex:1;min-height:0;margin-bottom:2.5cqh}
+    .demo-card{min-height:0;padding:2.2cqh 1.6cqw;display:flex;flex-direction:column;gap:1cqh}
+    .demo-card h3{margin:0;font-size:clamp(23px,2cqw,34px)}
+    .demo-input{padding:1.4cqh 1.1cqw;background:#eff8ff;border-radius:14px;font-size:clamp(17px,1.3cqw,22px);font-weight:650;line-height:1.35;color:#365a70}
+    .demo-check{margin-top:auto;border-top:1px solid #e0edf4;padding-top:1.4cqh;font-size:clamp(16px,1.25cqw,21px);line-height:1.4;color:#41657b}
+    .look-for{display:flex;gap:.7cqw;flex-wrap:wrap}
+    .look-for .tag{font-size:clamp(14px,1.05cqw,18px)}
+    .evidence-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9cqw;align-items:stretch;flex:1;min-height:0;}
+    .evidence-shot{margin:0;min-width:0;min-height:0;display:flex;flex-direction:column;}
+    .evidence-shot figcaption{font-size:clamp(14px,1cqw,17px);font-weight:800;color:#41657b;margin-bottom:.3cqh;}
+    .evidence-viewport{width:100%;flex:1;min-height:0;display:flex;justify-content:center;align-items:flex-start;}
+    .evidence-viewport img,.feature2-shot img{cursor:zoom-in;transition:filter .18s ease;}
+    .evidence-viewport img:hover,.feature2-shot img:hover{filter:brightness(.97)}
+    .evidence-viewport img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;}
+    .comparison-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.05fr);gap:1.1cqw;align-items:start;}
+    .feature2-shot{margin:0;min-width:0;}
+    .feature2-shot img{display:block;width:100%;height:auto;}
+    .summary-box{min-width:0;}
+    .summary-box h4{font-size:clamp(17px,1.4cqw,24px);margin:0 0 .8cqh;color:#164664;}
+    .summary-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(13px,.95cqw,17px);line-height:1.3;text-align:center;background:#fff;}
+    .summary-table th,.summary-table td{padding:.8cqh .35cqw;border:1px solid #dceaf2;}
+    .summary-table th{background:#eef8ff;color:#31566e;font-weight:800;}
+    .summary-table td:first-child{text-align:left;font-weight:700;}
+    .summary-table .crowd-low{background:#daf4e5;color:#17633e;font-weight:850;border-radius:4px;}
+    .summary-table .crowd-normal{background:#ffebd2;color:#94500c;font-weight:850;}
+    .comparison-note{margin-top:1cqh;font-size:clamp(14px,1cqw,17px);line-height:1.4;color:#41657b;}
+    .image-lightbox{position:absolute;inset:0;z-index:20;display:none;align-items:center;justify-content:center;padding:4cqh 4cqw;background:rgba(7,30,48,.86);cursor:zoom-out;}
+    .image-lightbox.open{display:flex;}
+    .image-lightbox img{display:block;max-width:92%;max-height:92%;width:auto;height:auto;object-fit:contain;border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.4);}
+    .lightbox-hint{position:absolute;right:3cqw;bottom:2.4cqh;color:#fff;font-size:clamp(14px,1cqw,18px);font-weight:750;}
+    @container (max-height:600px){
+      .slide[aria-label="5장 시연"] .demo-card{gap:.9cqh;padding:1.8cqh 1.6cqw}
+      .slide[aria-label="5장 시연"] .demo-grid{margin-bottom:3.5cqh}
+      .slide[aria-label="5장 시연"] .demo-check{font-size:clamp(12px,1cqw,16px);padding-top:.9cqh}
+      .slide[aria-label="5장 시연"] .summary-box h4{font-size:clamp(14px,1.2cqw,19px);margin-bottom:.5cqh}
+      .slide[aria-label="5장 시연"] .summary-table{font-size:clamp(10px,.85cqw,13px)}
+      .slide[aria-label="5장 시연"] .summary-table th,.slide[aria-label="5장 시연"] .summary-table td{padding:.45cqh .2cqw}
+      .slide[aria-label="5장 시연"] .comparison-note{margin-top:.6cqh;font-size:clamp(12px,.9cqw,15px)}
+    }
+    .page-count{position:absolute;right:3cqw;bottom:2.2cqh;font-size:clamp(17px,1.25cqw,22px);font-variant-numeric:tabular-nums;color:#275b7b;font-weight:800;z-index:5;background:rgba(255,255,255,.62);padding:.45em .8em;border-radius:999px}
+    .nav-hint{position:absolute;left:3cqw;bottom:2.4cqh;color:#52768c;font-size:14px;font-weight:650;z-index:5}
+    .click-zone{position:absolute;top:0;bottom:0;width:8cqw;z-index:2;cursor:pointer}
+    .click-zone.prev{left:0}.click-zone.next{right:0}
+    @media(max-aspect-ratio:4/3){.slide{padding-left:4cqw;padding-right:4cqw}.cover-content{gap:2cqw}.problem-card{padding:2cqh 2cqw}.flow-box{min-height:80px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+  <main class="deck" aria-label="서울 나들이 타이밍 발표 슬라이드">
+    <section class="slide cover active" aria-label="1장 문제">
+      <div class="eyebrow">서울 나들이 타이밍 · 01</div>
+      <div class="cover-content">
+        <div>
+          <span class="tag">문제</span>
+          <h1 style="margin-top:2vh">나들이 장소,<br>어디로 갈까요?</h1>
+          <p class="subtitle">혼잡도·날씨·교통을 여러 앱에서 따로 확인하느라 갈 곳을 정하기 어렵습니다.</p>
+        </div>
+        <div class="white-card problem-card">
+          <h3>정보가 여러 곳에 흩어져 있어요</h3>
+          <ul class="problem-list"><li>혼잡도</li><li>날씨</li><li>교통</li></ul>
+          <p class="arrow-note">각 앱을 오가며 확인 → 지금 가기 좋은 곳을 고르기 어려움</p>
+        </div>
+      </div>
+      <svg class="sky-art" viewBox="0 0 900 190" role="img" aria-label="서울 도심과 구름 그림">
+        <circle cx="755" cy="70" r="48" fill="#ffd875"/><path d="M0 137 Q180 88 355 139 T700 125 T900 137 V190 H0Z" fill="#90d2f4"/><path d="M0 155 Q160 122 330 155 T650 150 T900 157 V190 H0Z" fill="#5fb4e2"/>
+        <g fill="#ffffff" opacity=".94"><path d="M116 54c0-15 12-27 27-27 10 0 19 5 24 13 5-4 11-6 18-6 17 0 30 13 30 30h-99z"/><path d="M462 40c0-12 10-22 22-22 8 0 15 4 19 11 4-3 9-5 15-5 14 0 24 11 24 25h-80z"/></g>
+        <g fill="#3f93c2"><path d="M180 118h74v72h-74zM270 94h90v96h-90zM376 116h72v74h-72zM468 81h112v109H468zM600 108h82v82h-82zM702 93h100v97H702z"/></g>
+        <g fill="#d9f2ff"><path d="M193 132h12v18h-12zM220 132h12v18h-12zM193 161h12v18h-12zM292 108h14v20h-14zM323 108h14v20h-14zM292 143h14v20h-14zM491 98h16v22h-16zM526 98h16v22h-16zM491 135h16v22h-16zM728 110h15v20h-15zM762 110h15v20h-15zM728 146h15v20h-15z"/></g>
+      </svg>
+      <div class="slide-footer">서울에서 가볍게 나들이할 곳을 찾는 시민과 관광객</div>
+    </section>
+
+    <section class="slide content-slide" aria-label="2장 해결">
+      <div><div class="eyebrow">02 · 해결</div><h2>입력하면, 지금 갈 곳을 알려 줍니다</h2></div>
+      <div class="feature-grid">
+        <article class="white-card feature">
+          <span class="tag">핵심 기능 1</span><h3>한 장소의 실시간 나들이 판단</h3>
+          <div class="flow"><div class="flow-box">장소 하나<br>선택</div><div class="flow-arrow">→</div><div class="flow-box">혼잡도·날씨<br>판단과 이유</div></div>
+          <p class="feature-note">지금 가기 좋은지와 그 이유를 함께 확인합니다.</p>
+        </article>
+        <article class="white-card feature">
+          <span class="tag">핵심 기능 2</span><h3>후보 장소 비교 추천</h3>
+          <div class="flow"><div class="flow-box">후보 2~3곳<br>+ 원하는 조건</div><div class="flow-arrow">→</div><div class="flow-box">추천 순위<br>+ 장소별 이유</div></div>
+          <p class="feature-note">실시간 데이터를 비교해 후보를 정리합니다.</p>
+        </article>
+      </div>
+      <div class="slide-footer">서울시 실시간 도시데이터 기반</div>
+    </section>
+
+    <section class="slide implementation" aria-label="3장 구현">
+      <div><div class="eyebrow">03 · 구현</div><h2>필요한 데이터만 골라 판단합니다</h2></div>
+      <div class="white-card system-card">
+        <svg class="system-svg" viewBox="0 0 1400 190" role="img" aria-label="화면에서 서울시 API를 거쳐 Solar와 결과 표시로 이어지는 시스템 구조">
+          <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#38a4d7"/></marker></defs>
+          <g stroke="#38a4d7" stroke-width="4" marker-end="url(#arrow)"><path d="M205 96H257"/><path d="M430 96H482"/><path d="M655 96H707"/><path d="M880 96H932"/><path d="M1105 96H1157"/></g>
+          <g font-family="Pretendard, sans-serif" text-anchor="middle">
+            <g><rect x="18" y="48" width="187" height="96" rx="20" fill="#e9f7ff"/><text x="111" y="105" font-size="26" font-weight="800" fill="#144664">화면</text></g>
+            <g><rect x="257" y="48" width="173" height="96" rx="20" fill="#eef8ff"/><text x="343" y="91" font-size="23" font-weight="800" fill="#144664">입력</text><text x="343" y="121" font-size="23" font-weight="800" fill="#144664">확인</text></g>
+            <g><rect x="482" y="48" width="173" height="96" rx="20" fill="#e9f7ff"/><text x="568" y="91" font-size="22" font-weight="800" fill="#144664">서울시</text><text x="568" y="121" font-size="22" font-weight="800" fill="#144664">API</text></g>
+            <g><rect x="707" y="48" width="173" height="96" rx="20" fill="#eef8ff"/><text x="793" y="89" font-size="20" font-weight="800" fill="#144664">필요한 필드만</text><text x="793" y="120" font-size="20" font-weight="800" fill="#144664">추출</text></g>
+            <g><rect x="932" y="48" width="173" height="96" rx="20" fill="#e9f7ff"/><text x="1018" y="91" font-size="21" font-weight="800" fill="#144664">Solar</text><text x="1018" y="121" font-size="20" font-weight="800" fill="#144664">Mini 4.5</text></g>
+            <g><rect x="1157" y="48" width="225" height="96" rx="20" fill="#dff3ff"/><text x="1269" y="91" font-size="22" font-weight="800" fill="#144664">답 + 요약 데이터</text><text x="1269" y="121" font-size="22" font-weight="800" fill="#144664">표시</text></g>
+          </g>
+        </svg>
+      </div>
+      <div class="impl-grid">
+        <article class="white-card impl-card">
+          <div class="impl-num">01</div><h3>summarize_citydata</h3>
+          <div class="evidence-flow"><span>서울시 응답<br>전체</span><b>→</b><span>혼잡도·날씨 등<br>11개 필드만</span></div>
+          <p class="evidence-reason">토큰과 비용을 줄이고, 엉뚱한 값을 근거로 쓰지 않게 합니다.</p>
+        </article>
+        <article class="white-card impl-card">
+          <div class="impl-num">02</div><h3>SYSTEM_PROMPT 규칙</h3>
+          <blockquote>“요약 데이터에 없는 수치나 사실을 만들지 않는다”</blockquote>
+          <blockquote>“정보가 없으면 확인할 수 없다고 말한다”</blockquote>
+          <p class="impl-explanation">Solar에 넘긴 요약 데이터를 화면의 펼침 영역에 그대로 보여 줘, 답의 값을 사람이 대조할 수 있게 했습니다.</p>
+        </article>
+        <article class="white-card impl-card">
+          <div class="impl-num">03</div><h3>빈 입력 처리</h3>
+          <pre><code>if not 후보 or not 조건:
+    st.info("후보 장소와 나들이 조건을 모두 입력해 주세요.")</code></pre>
+          <p class="impl-explanation">API를 부르기 전에 막아 불필요한 호출과 비용을 줄입니다.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="slide content-slide" aria-label="4장 검증">
+      <div><div class="eyebrow">04 · 검증</div><h2>확인한 결과와 다음 개선점</h2></div>
+      <div class="verify-grid">
+        <div class="verify-left">
+          <article class="white-card result-card">
+            <h3>요구사항 자가 채점</h3>
+            <div class="result-summary"><strong>10 / 10</strong><span>체크리스트 예</span></div>
+            <p class="test-mini"><b>테스트 입력 4건</b> · 예 3건 / 아니요 1건<br>2번 비교 테스트: 같은 조건의 두 장소에 다른 순위를 줌</p>
+          </article>
+          <article class="white-card chart-card">
+            <h3>AI 코드 리뷰 지적 처리</h3>
+            <div class="review-count"><span>반영 1건</span><span>반려 5건</span></div>
+            <div class="chart-wrap"><canvas id="reviewChart" aria-label="AI 코드 리뷰 지적 반영 1건, 반려 5건 막대 차트"></canvas></div>
+          </article>
+        </div>
+        <article class="white-card improve-card">
+          <h3>개선 예정</h3>
+          <ul>
+            <li>순위는 Python이 계산하고 Solar는 설명하도록 개선</li>
+            <li>장소 속성 데이터와 조건 가중치 점수로 확장</li>
+          </ul>
+          <p class="test-mini" style="margin-top:1.3vh">리뷰 반영: 실패 장소 수 안내<br>리뷰 반려: 나머지 5건은 요구사항과 맞지 않아 미반영</p>
+          <div class="improve-detail">
+            <h4>반려 예시</h4>
+            <p>Solar 호출 오류용 함수를 서울시 API용으로 오해해 삭제를 제안 → 코드를 확인하고 반려</p>
+          </div>
+          <div class="improve-detail">
+            <h4>배포 후 발견</h4>
+            <p>모바일에서 키보드를 닫거나 입력이 바뀌면 화면을 다시 그리면서 결과가 사라짐 → st.form과 st.session_state로 개선 예정</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="slide content-slide" aria-label="5장 시연">
+      <div><div class="eyebrow">05 · 시연</div><h2>두 가지 입력으로 확인합니다</h2></div>
+      <div class="demo-grid">
+        <article class="white-card demo-card">
+          <span class="tag">시연 1 · 한 곳 판단</span>
+          <h3>창덕궁·종묘</h3>
+          <div class="evidence-pair" aria-label="답변과 요약 데이터의 값 대조">
+            <figure class="evidence-shot">
+              <figcaption>앱 답변</figcaption>
+              <div class="evidence-viewport answer">
+                <img src="./image/answer.png" alt="혼잡도와 날씨를 근거로 나들이를 판단한 화면">
+              </div>
+            </figure>
+            <figure class="evidence-shot">
+              <figcaption>Solar 요약 데이터</figcaption>
+              <div class="evidence-viewport data">
+                <img src="./image/data.png" alt="혼잡도 단계 보통, 기온 6.7, 강수 형태 비가 담긴 요약 데이터 화면">
+              </div>
+            </figure>
+          </div>
+          <p class="demo-check">답의 근거가 요약 데이터와 일치하는지 직접 확인할 수 있습니다.</p>
+        </article>
+        <article class="white-card demo-card">
+          <span class="tag">시연 2 · 후보 비교</span>
+          <h3>후보 3곳 + 조건</h3>
+          <div class="comparison-layout">
+            <figure class="feature2-shot">
+              <img src="./image/feature2_answer.png" alt="세 후보 장소의 비교 추천 답변 화면">
+            </figure>
+            <div class="summary-box">
+              <h4>Solar 요약 데이터</h4>
+              <table class="summary-table">
+                <thead><tr><th>장소</th><th>혼잡도<br>단계</th><th>강수<br>형태</th><th>앱 답의<br>순위</th></tr></thead>
+                <tbody>
+                  <tr><td>경복궁</td><td class="crowd-low">여유</td><td>비</td><td>1위</td></tr>
+                  <tr><td>창덕궁·종묘</td><td class="crowd-low">여유</td><td>비</td><td>1위</td></tr>
+                  <tr><td>광화문·덕수궁</td><td class="crowd-normal">보통</td><td>비</td><td>3위</td></tr>
+                </tbody>
+              </table>
+              <p class="comparison-note">조건이 같은 두 곳은 공동 1위, 혼잡도가 보통인 곳은 3위로 데이터와 순위가 일치합니다.</p>
+            </div>
+          </div>
+          <p class="demo-check">볼 곳: 추천 순위, 장소별 이유, 요약 데이터 펼침</p>
+        </article>
+      </div>
+    </section>
+
+    <div class="image-lightbox" id="imageLightbox" role="button" tabindex="-1" aria-label="확대 이미지를 닫으려면 클릭하거나 Esc를 누르세요" aria-hidden="true">
+      <img id="lightboxImage" alt="">
+      <span class="lightbox-hint">클릭 또는 Esc로 닫기</span>
+    </div>
+    <div class="click-zone prev" aria-label="이전 장"></div><div class="click-zone next" aria-label="다음 장"></div>
+    <div class="nav-hint">← → 방향키 · 화면 좌우 클릭</div>
+    <div class="page-count" aria-live="polite"><span id="current">1</span> / 5</div>
+  </main>
+  <script>
+    const slides=[...document.querySelectorAll('.slide')];
+    const current=document.getElementById('current');
+    let index=0;
+    function showSlide(next){index=(next+slides.length)%slides.length;slides.forEach((slide,i)=>slide.classList.toggle('active',i===index));current.textContent=String(index+1)}
+    const lightbox=document.getElementById('imageLightbox');
+    const lightboxImage=document.getElementById('lightboxImage');
+    function closeLightbox(){lightbox.classList.remove('open');lightbox.setAttribute('aria-hidden','true');lightboxImage.removeAttribute('src')}
+    document.querySelectorAll('.slide[aria-label="5장 시연"] .demo-card img').forEach(img=>img.addEventListener('click',event=>{event.stopPropagation();lightboxImage.src=img.src;lightboxImage.alt=img.alt;lightbox.classList.add('open');lightbox.setAttribute('aria-hidden','false')}));
+    lightbox.addEventListener('click',closeLightbox);
+    document.addEventListener('keydown',event=>{if(lightbox.classList.contains('open')){if(event.key==='Escape'){event.preventDefault();closeLightbox()}return}if(['ArrowRight','PageDown',' '].includes(event.key)){event.preventDefault();showSlide(index+1)}else if(['ArrowLeft','PageUp'].includes(event.key)){event.preventDefault();showSlide(index-1)}});
+    document.querySelector('.click-zone.prev').addEventListener('click',()=>showSlide(index-1));
+    document.querySelector('.click-zone.next').addEventListener('click',()=>showSlide(index+1));
+    let touchX=null;document.addEventListener('touchstart',e=>{touchX=e.changedTouches[0].screenX},{passive:true});document.addEventListener('touchend',e=>{if(touchX===null)return;const dx=e.changedTouches[0].screenX-touchX;if(Math.abs(dx)>70)showSlide(index+(dx<0?1:-1));touchX=null},{passive:true});
+    const chartCtx=document.getElementById('reviewChart');
+    if(window.Chart&&chartCtx){new Chart(chartCtx,{type:'bar',data:{labels:['반영','반려'],datasets:[{data:[1,5],backgroundColor:['#35b887','#a9bac6'],borderRadius:10,barThickness:52}]},options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{x:{beginAtZero:true,max:6,ticks:{stepSize:1,color:'#557286',font:{family:'Pretendard',size:14}},grid:{color:'#e6f0f5'},border:{display:false}},y:{ticks:{color:'#31536a',font:{family:'Pretendard',size:16,weight:'700'}},grid:{display:false},border:{display:false}}}}})}
+  </script>
+</body>
+</html>
