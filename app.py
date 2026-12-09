@@ -162,8 +162,6 @@ def weather_animation(theme):
         '@keyframes weather-snow-fall{0%{transform:translateY(-8vh) translateX(0);opacity:0}'
         '12%{opacity:.48}50%{transform:translateY(52vh) translateX(2vw)}'
         '100%{transform:translateY(112vh) translateX(-1vw) rotate(180deg);opacity:0}}'
-        'main{position:relative;isolation:isolate;}'
-        'main>div{position:relative;z-index:1;}'
         '.weather-particle-layer{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;}'
         '.weather-particle{position:absolute;top:-12vh;display:block;pointer-events:none;}'
         '.weather-rain{width:2px;height:20px;background:rgba(70,135,180,.55);'
@@ -305,6 +303,32 @@ load_dotenv(".env", override=True)  # 화면을 다시 그릴 때마다 .env 를
 
 # 바꿀 자리: 화면 글(탭 제목, 제목, 설명, 입력 칸 이름, 버튼 글자, 안내 문장)
 st.set_page_config(page_title="서울 나들이 타이밍", layout="wide")
+st.markdown(
+    """
+    <style>
+    /* Streamlit 버전 업데이트 시 확인 */
+    [data-testid="stApp"] {
+        background-color: #EFF8FF;
+        background-image:
+            radial-gradient(ellipse at 76% 61%, rgba(52, 139, 224, 0.54) 0%, rgba(52, 139, 224, 0.36) 11%, rgba(52, 139, 224, 0.20) 19%, transparent 27%),
+            radial-gradient(ellipse at 17% 24%, rgba(34, 177, 157, 0.42) 0%, rgba(34, 177, 157, 0.22) 15%, transparent 31%),
+            radial-gradient(ellipse at 50% 100%, rgba(132, 94, 204, 0.40) 0%, rgba(132, 94, 204, 0.20) 17%, transparent 34%),
+            linear-gradient(135deg, #F6FBFF 0%, #EAF6FF 52%, #F5F3FF 100%);
+    }
+    .st-key-glass-ai-judgment-card {
+        background-color: rgba(255, 255, 255, 0.38);
+        background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 72%);
+        -webkit-backdrop-filter: blur(16px) saturate(145%);
+        backdrop-filter: blur(16px) saturate(145%);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 18px;
+        box-shadow: 0 18px 48px rgba(21, 94, 154, 0.08);
+        color: #17324D;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 try:
     places = load_places()
@@ -478,7 +502,7 @@ if selected_view == "한 곳 보기":
                 st.info("시간대별 혼잡 예측 정보가 없습니다.")
             st.caption("운영 시간은 장소마다 다르니 방문 전에 확인하세요.")
 
-        with ai_col.container(border=True):
+        with ai_col.container(border=True, key="glass-ai-judgment-card"):
             st.markdown("### 🤖 AI 판단")
             st.write(saved_result["answer"])
             with st.expander("근거 데이터 보기"):
