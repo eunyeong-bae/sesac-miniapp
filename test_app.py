@@ -26,10 +26,14 @@ class _StreamlitStub(types.ModuleType):
         self.session_state = {}
 
     def __getattr__(self, name):
+        if name == "sidebar":
+            return nullcontext()
         if name in {"button", "form_submit_button"}:
             return lambda *args, **kwargs: False
         if name == "form":
             return lambda *args, **kwargs: nullcontext()
+        if name == "radio":
+            return lambda _label, options, *args, **kwargs: options[0] if options else None
         if name in {"selectbox", "multiselect", "text_input"}:
             return lambda *args, **kwargs: None
         return lambda *args, **kwargs: None

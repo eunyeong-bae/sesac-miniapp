@@ -3,7 +3,7 @@
 # "바꿀 자리" 주석 세 곳을 내 주제에 맞게 바꿉니다.
 import csv
 import os
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -304,11 +304,7 @@ def run_feature(feature, *inputs):
 load_dotenv(".env", override=True)  # 화면을 다시 그릴 때마다 .env 를 다시 읽습니다
 
 # 바꿀 자리: 화면 글(탭 제목, 제목, 설명, 입력 칸 이름, 버튼 글자, 안내 문장)
-st.set_page_config(page_title="서울 나들이 타이밍")
-st.title("서울 나들이 타이밍")
-st.write("① 장소 하나를 골라 지금 가기 좋은지 확인하세요.")
-st.write("② 후보 2~3곳과 원하는 조건을 넣어 비교해 보세요.")
-st.write("서울 주요 장소의 실시간 혼잡도와 날씨를 확인하고, 지금 가기 좋은지 살펴봅니다.")
+st.set_page_config(page_title="서울 나들이 타이밍", layout="wide")
 
 try:
     places = load_places()
@@ -316,174 +312,241 @@ except (OSError, ValueError):
     st.error("장소 목록을 읽지 못했습니다. data/seoul_places.csv를 확인해 주세요.")
     st.stop()
 
-with st.form("feature_1_form"):
+with st.sidebar:
+    st.title("서울 나들이 타이밍")
+    st.caption("혼잡도와 날씨로 지금 갈 곳을 찾아보세요.")
     selected_place = st.selectbox(
         "확인할 장소",
         places,
         index=None,
         placeholder="장소를 선택하세요",
         format_func=lambda place: place["name"],
+        key="selected_place",
     )
-    feature_1_submitted = st.form_submit_button("실시간 나들이 정보 확인", type="primary")
+    selected_view = st.radio("화면", ["한 곳 보기", "후보 비교"], key="selected_view")
+    st.divider()
+    st.caption("데이터 출처: 서울 열린데이터광장 실시간 도시데이터")
 
-if feature_1_submitted:
-    if selected_place is None:
-        st.session_state["feature_1_notice"] = "장소를 선택한 뒤 조회해 주세요."
-    else:
-        st.session_state.pop("feature_1_notice", None)
-        result = run_feature(feature_1, selected_place["code"], selected_place["name"])
-        if result is not None:
-            st.session_state["feature_1_result"] = {
-                "place_name": selected_place["name"],
-                "answer": result[0],
-                "summary": result[1],
-                "forecasts": result[2],
-            }
+if selected_view == "한 곳 보기":
+    st.title("서울 나들이 현황")
+    st.write("장소의 실시간 혼잡도와 날씨를 확인하고 지금 가기 좋은지 살펴봅니다.")
 
-if notice := st.session_state.get("feature_1_notice"):
-    st.info(notice)
+    with st.form("feature_1_form"):
+        feature_1_submitted = st.form_submit_button("실시간 나들이 정보 확인", type="primary")
 
-if saved_result := st.session_state.get("feature_1_result"):
-    st.subheader(f"{saved_result['place_name']} 나들이 판단")
-    weather_label, weather_icon, weather_background, weather_foreground = weather_theme(saved_result["summary"])
-    st.markdown(
-        f'<div style="background:{weather_background}; color:{weather_foreground}; '
-        f'padding:0.65rem 0.9rem; border-radius:0.5rem; font-weight:600; line-height:1.4; '
-        f'margin-bottom:0.75rem">{weather_icon} {weather_label}</div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(weather_animation(weather_label), unsafe_allow_html=True)
-    congestion_col, temperature_col, recommendation_col = st.columns(3)
-    with congestion_col.container(border=True):
-        st.markdown("**혼잡도**")
-        st.write(saved_result["summary"].get("혼잡도 단계", "정보 없음"))
-    temperature = saved_result["summary"].get("기온")
-    temperature_value = f"{temperature} ℃" if temperature is not None else "정보 없음"
-    with temperature_col.container(border=True):
-        st.markdown("**기온**")
-        st.write(temperature_value)
-    with recommendation_col.container(border=True):
-        st.markdown("**추천 방문 시간**")
-        st.write(saved_result["summary"].get("추천 방문 시간") or "예측 없음")
-    with st.container(border=True):
-        st.markdown("**지금 가기 좋은지와 이유**")
-        st.write(saved_result["answer"])
-    forecasts = saved_result.get("forecasts", [])
-    if forecasts:
-        st.markdown("**시간대별 혼잡 예측**")
-        recommendation = saved_result["summary"].get("추천 방문 시간")
-        if recommendation:
-            recommended_level = saved_result["summary"].get("추천 시간 예측 혼잡도", "정보 없음")
-            st.success(f"추천 방문 시간: {recommendation} · 예측 혼잡도: {recommended_level}")
-        chart_rows = []
-        previous_date = forecasts[0]["시각"].date()
-        for forecast in forecasts:
-            forecast_time = forecast["시각"]
-            label = f"{forecast_time.hour}시"
-            date_changed = forecast_time.date() > previous_date
-            previous_date = forecast_time.date()
-            chart_rows.append({
-                "시각": label,
-                "예측 인구(최대)": forecast["예측 인구 최대"],
-                "추천": forecast["추천"],
-                "날짜 변경": date_changed,
-            })
-        st.vega_lite_chart(
-            {
-                "data": {"values": chart_rows},
-                "layer": [
-                    {
-                        "mark": {"type": "bar", "size": 40},
-                        "encoding": {
-                            "x": {
-                                "field": "시각",
-                                "type": "ordinal",
-                                "sort": None,
-                                "scale": {"paddingInner": 0.1, "paddingOuter": 0.05},
-                                "axis": {"title": "시각", "labelAngle": 0},
-                            },
-                            "y": {
-                                "field": "예측 인구(최대)",
-                                "type": "quantitative",
-                                "scale": {"zero": True},
-                                "axis": {"title": "예측 인구(최대)"},
-                            },
-                            "color": {
-                                "condition": {"test": "datum.추천", "value": "#E45756"},
-                                "value": "#4C78A8",
-                            },
-                        },
-                    },
-                    {
-                        "transform": [{"filter": "datum['날짜 변경']"}],
-                        "mark": {"type": "text", "text": "다음 날", "dy": -10, "fontSize": 12},
-                        "encoding": {
-                            "x": {"field": "시각", "type": "ordinal", "sort": None},
-                            "y": {"field": "예측 인구(최대)", "type": "quantitative"},
-                            "color": {"value": "#333333"},
-                        },
-                    },
-                ],
-            },
-            use_container_width=True,
-        )
-        st.caption("운영 시간은 장소마다 다르니 방문 전에 확인하세요.")
-    with st.expander("Solar에 전달한 실시간 요약 데이터"):
-        st.json(saved_result["summary"])
-
-st.divider()
-st.subheader("후보 장소 비교")
-with st.form("feature_2_form"):
-    comparison_candidates = st.multiselect(
-        "비교할 후보 장소 (2~3곳)",
-        places,
-        format_func=lambda place: place["name"],
-        key="comparison_candidates",
-    )
-    comparison_condition = st.text_input(
-        "원하는 나들이 조건",
-        placeholder="예: 혼잡도가 낮고 비가 오지 않는 곳",
-    )
-    feature_2_submitted = st.form_submit_button("후보 장소 비교")
-
-if feature_2_submitted:
-    if not comparison_candidates or not comparison_condition.strip():
-        st.session_state["feature_2_notice"] = "후보 장소와 나들이 조건을 모두 입력해 주세요."
-    elif not 2 <= len(comparison_candidates) <= 3:
-        st.session_state["feature_2_notice"] = "비교할 후보 장소를 2~3곳 골라 주세요."
-    else:
-        st.session_state.pop("feature_2_notice", None)
-        result = run_feature(feature_2, comparison_candidates, comparison_condition.strip())
-        if result is not None:
-            st.session_state["feature_2_result"] = {
-                "candidate_count": len(comparison_candidates),
-                "answer": result[0],
-                "summaries": result[1],
-                "failures": result[2],
-            }
-
-if notice := st.session_state.get("feature_2_notice"):
-    st.info(notice)
-
-if saved_result := st.session_state.get("feature_2_result"):
-    answer = saved_result["answer"]
-    summaries = saved_result["summaries"]
-    failures = saved_result["failures"]
-    if failures:
-        st.warning(
-            f"데이터를 불러오지 못한 장소: {', '.join(failures)}. "
-            f"{saved_result['candidate_count']}곳 중 {len(summaries)}곳의 데이터를 불러왔습니다."
-        )
-    if answer is None:
-        st.info("데이터를 불러온 장소가 없어 추천을 만들 수 없습니다. 잠시 뒤 다시 시도해 주세요.")
-    elif answer.strip() == OUT_OF_SCOPE_MESSAGE:
-        st.info("나들이와 관계없는 조건입니다. 나들이 조건을 입력해 주세요.")
-    else:
-        if len(summaries) == 1:
-            st.info("1곳만 확인할 수 있어 순위 없이 보여 줍니다.")
-            st.markdown("**장소별 조건 확인**")
+    if feature_1_submitted:
+        if selected_place is None:
+            st.session_state["feature_1_notice"] = "장소를 선택한 뒤 조회해 주세요."
         else:
-            st.markdown("**추천 순위와 장소별 이유**")
-        st.write(answer)
-        with st.expander("Solar에 전달한 장소별 요약 데이터"):
-            st.json(summaries)
+            st.session_state.pop("feature_1_notice", None)
+            result = run_feature(feature_1, selected_place["code"], selected_place["name"])
+            if result is not None:
+                st.session_state["feature_1_result"] = {
+                    "place_name": selected_place["name"],
+                    "answer": result[0],
+                    "summary": result[1],
+                    "forecasts": result[2],
+                }
+
+    if notice := st.session_state.get("feature_1_notice"):
+        st.info(notice)
+
+    if saved_result := st.session_state.get("feature_1_result"):
+        summary = saved_result["summary"]
+
+        def display_value(value, suffix=""):
+            if value in (None, "", "-", "정보없음"):
+                return "정보 없음"
+            return f"{value}{suffix}"
+
+        title_col, timestamp_col = st.columns([2.4, 1])
+        with title_col:
+            st.title(saved_result["place_name"])
+        with timestamp_col.container(border=True):
+            st.caption("📡 데이터 기준 시각")
+            st.write(
+                f"혼잡도 {display_value(summary.get('인구 정보 기준 시각'))} · "
+                f"날씨 {display_value(summary.get('날씨 정보 기준 시각'))}"
+            )
+
+        weather_label, weather_icon, weather_background, weather_foreground = weather_theme(summary)
+        st.markdown(
+            f'<div style="background:{weather_background}; color:{weather_foreground}; '
+            f'padding:0.75rem 1rem; border-radius:0.6rem; font-weight:600; line-height:1.4; '
+            f'margin-bottom:0.75rem">{weather_icon} {weather_label}</div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(weather_animation(weather_label), unsafe_allow_html=True)
+
+        forecasts = saved_result.get("forecasts", [])
+        one_hour_forecast = "정보 없음"
+        if forecasts:
+            now = datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+            target_time = now + timedelta(hours=1)
+            future_forecasts = [item for item in forecasts if item["시각"] >= now]
+            if future_forecasts:
+                closest_forecast = min(
+                    future_forecasts,
+                    key=lambda item: abs(item["시각"] - target_time),
+                )
+                if abs(closest_forecast["시각"] - target_time) <= timedelta(minutes=60):
+                    one_hour_forecast = display_value(closest_forecast.get("예측 혼잡도"))
+
+        metric_cols = st.columns(4)
+        with metric_cols[0].container(border=True):
+            st.metric(
+                "👥 혼잡도",
+                display_value(summary.get("혼잡도 단계")),
+                delta=f"1시간 뒤 예측 혼잡도: {one_hour_forecast}",
+                delta_color="off",
+                border=False,
+            )
+        with metric_cols[1].container(border=True):
+            st.metric(
+                "🌡️ 기온",
+                display_value(summary.get("기온"), " ℃"),
+                delta=f"체감 온도 {display_value(summary.get('체감 온도'), ' ℃')}",
+                delta_color="off",
+                border=False,
+            )
+        with metric_cols[2].container(border=True):
+            st.metric("🕒 추천 방문 시간", display_value(summary.get("추천 방문 시간")), border=False)
+        with metric_cols[3].container(border=True):
+            st.metric("🌫️ 미세먼지", display_value(summary.get("미세먼지")), border=False)
+
+        chart_col, ai_col = st.columns([2, 1])
+        with chart_col.container(border=True):
+            st.markdown("### 📊 시간대별 혼잡 예측")
+            if forecasts:
+                recommendation = summary.get("추천 방문 시간")
+                if recommendation:
+                    recommended_level = summary.get("추천 시간 예측 혼잡도", "정보 없음")
+                    st.success(f"추천 방문 시간: {recommendation} · 예측 혼잡도: {recommended_level}")
+                chart_rows = []
+                previous_date = forecasts[0]["시각"].date()
+                for forecast in forecasts:
+                    forecast_time = forecast["시각"]
+                    label = f"{forecast_time.hour}시"
+                    date_changed = forecast_time.date() > previous_date
+                    previous_date = forecast_time.date()
+                    chart_rows.append({
+                        "시각": label,
+                        "예측 인구(최대)": forecast["예측 인구 최대"],
+                        "추천": forecast["추천"],
+                        "날짜 변경": date_changed,
+                    })
+                st.vega_lite_chart(
+                    {
+                        "data": {"values": chart_rows},
+                        "layer": [
+                            {
+                                "mark": {"type": "bar", "size": 40},
+                                "encoding": {
+                                    "x": {
+                                        "field": "시각",
+                                        "type": "ordinal",
+                                        "sort": None,
+                                        "scale": {"paddingInner": 0.1, "paddingOuter": 0.05},
+                                        "axis": {"title": "시각", "labelAngle": 0},
+                                    },
+                                    "y": {
+                                        "field": "예측 인구(최대)",
+                                        "type": "quantitative",
+                                        "scale": {"zero": True},
+                                        "axis": {"title": "예측 인구(최대)"},
+                                    },
+                                    "color": {
+                                        "condition": {"test": "datum.추천", "value": "#E45756"},
+                                        "value": "#4C78A8",
+                                    },
+                                },
+                            },
+                            {
+                                "transform": [{"filter": "datum['날짜 변경']"}],
+                                "mark": {"type": "text", "text": "다음 날", "dy": -10, "fontSize": 12},
+                                "encoding": {
+                                    "x": {"field": "시각", "type": "ordinal", "sort": None},
+                                    "y": {"field": "예측 인구(최대)", "type": "quantitative"},
+                                    "color": {"value": "#333333"},
+                                },
+                            },
+                        ],
+                    },
+                    use_container_width=True,
+                )
+            else:
+                st.info("시간대별 혼잡 예측 정보가 없습니다.")
+            st.caption("운영 시간은 장소마다 다르니 방문 전에 확인하세요.")
+
+        with ai_col.container(border=True):
+            st.markdown("### 🤖 AI 판단")
+            st.write(saved_result["answer"])
+            with st.expander("근거 데이터 보기"):
+                st.json(summary)
+
+        future_cols = st.columns(3)
+        for column, title, icon in zip(
+            future_cols,
+            ("가는 방법", "현장 알림", "오늘의 행사"),
+            ("🧭", "📣", "🎟️"),
+        ):
+            with column.container(border=True):
+                st.markdown(f"### {icon} {title}")
+                st.caption("다음 업데이트에서 제공 예정")
+else:
+    st.title("후보 장소 비교")
+    st.write("후보 2~3곳과 원하는 조건을 입력하면 실시간 데이터를 바탕으로 비교합니다.")
+    with st.form("feature_2_form"):
+        comparison_candidates = st.multiselect(
+            "비교할 후보 장소 (2~3곳)",
+            places,
+            format_func=lambda place: place["name"],
+            key="comparison_candidates",
+        )
+        comparison_condition = st.text_input(
+            "원하는 나들이 조건",
+            placeholder="예: 혼잡도가 낮고 비가 오지 않는 곳",
+        )
+        feature_2_submitted = st.form_submit_button("후보 장소 비교", type="primary")
+
+    if feature_2_submitted:
+        if not comparison_candidates or not comparison_condition.strip():
+            st.session_state["feature_2_notice"] = "후보 장소와 나들이 조건을 모두 입력해 주세요."
+        elif not 2 <= len(comparison_candidates) <= 3:
+            st.session_state["feature_2_notice"] = "비교할 후보 장소를 2~3곳 골라 주세요."
+        else:
+            st.session_state.pop("feature_2_notice", None)
+            result = run_feature(feature_2, comparison_candidates, comparison_condition.strip())
+            if result is not None:
+                st.session_state["feature_2_result"] = {
+                    "candidate_count": len(comparison_candidates),
+                    "answer": result[0],
+                    "summaries": result[1],
+                    "failures": result[2],
+                }
+
+    if notice := st.session_state.get("feature_2_notice"):
+        st.info(notice)
+
+    if saved_result := st.session_state.get("feature_2_result"):
+        answer = saved_result["answer"]
+        summaries = saved_result["summaries"]
+        failures = saved_result["failures"]
+        if failures:
+            st.warning(
+                f"데이터를 불러오지 못한 장소: {', '.join(failures)}. "
+                f"{saved_result['candidate_count']}곳 중 {len(summaries)}곳의 데이터를 불러왔습니다."
+            )
+        if answer is None:
+            st.info("데이터를 불러온 장소가 없어 추천을 만들 수 없습니다. 잠시 뒤 다시 시도해 주세요.")
+        elif answer.strip() == OUT_OF_SCOPE_MESSAGE:
+            st.info("나들이와 관계없는 조건입니다. 나들이 조건을 입력해 주세요.")
+        else:
+            if len(summaries) == 1:
+                st.info("1곳만 확인할 수 있어 순위 없이 보여 줍니다.")
+                st.markdown("**장소별 조건 확인**")
+            else:
+                st.markdown("**추천 순위와 장소별 이유**")
+            st.write(answer)
+            with st.expander("Solar에 전달한 장소별 요약 데이터"):
+                st.json(summaries)
