@@ -15,3 +15,5 @@ __pycache__/
 
 # Playwright MCP 가 저장소 맨 위에 만드는 폴더
 .playwright-mcp/
+
+reference

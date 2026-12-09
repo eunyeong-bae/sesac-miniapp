@@ -1,14 +1,13 @@
 """요구사항의 비어 있지 않은 테스트 입력을 기능 함수에 직접 넣어 확인합니다."""
 
 import csv
-import importlib
-import sys
-import types
-from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from dotenv import load_dotenv
+
+import core
 from solar import chat
 
 
@@ -16,41 +15,6 @@ BASE_DIR = Path(__file__).resolve().parent
 PLACES_CSV = BASE_DIR / "data" / "seoul_places.csv"
 LOG_PATH = BASE_DIR / "test_log.md"
 MODEL = "solar-mini-4-5"
-
-
-class _StreamlitStub(types.ModuleType):
-    """앱 모듈을 불러올 때 UI 호출을 건너뛰는 테스트용 대역."""
-
-    def __init__(self):
-        super().__init__("streamlit")
-        self.session_state = {}
-
-    def __getattr__(self, name):
-        if name == "sidebar":
-            return nullcontext()
-        if name in {"button", "form_submit_button"}:
-            return lambda *args, **kwargs: False
-        if name == "form":
-            return lambda *args, **kwargs: nullcontext()
-        if name == "radio":
-            return lambda _label, options, *args, **kwargs: options[0] if options else None
-        if name in {"selectbox", "multiselect", "text_input"}:
-            return lambda *args, **kwargs: None
-        return lambda *args, **kwargs: None
-
-
-def load_app_without_ui():
-    """화면 코드는 실행하지 않고 app.py의 함수만 가져옵니다."""
-    original_streamlit = sys.modules.get("streamlit")
-    sys.modules["streamlit"] = _StreamlitStub()
-    sys.modules.pop("app", None)
-    try:
-        return importlib.import_module("app")
-    finally:
-        if original_streamlit is None:
-            sys.modules.pop("streamlit", None)
-        else:
-            sys.modules["streamlit"] = original_streamlit
 
 
 def load_place_map():
@@ -62,7 +26,7 @@ def load_place_map():
         }
 
 
-def ask_solar_judge(app, test_case, answer, summary):
+def ask_solar_judge(test_case, answer, summary):
     prompt = (
         "아래 앱 답변이 확인할 점을 만족하는지 판단하세요. 제공한 요약 데이터도 대조해 "
         "답변 이유에 사용된 값이 요약 데이터와 일치하는지 확인하세요.\n"
@@ -86,18 +50,18 @@ def ask_solar_judge(app, test_case, answer, summary):
     return result["choices"][0]["message"]["content"].strip()
 
 
-def run_case(app, places, test_case):
+def run_case(places, test_case):
     answer = ""
     summary = None
     try:
         if test_case["kind"] == "feature_1":
             place_name = test_case["places"][0]
-            answer, summary, *_ = app.feature_1(places[place_name], place_name)
+            answer, summary, *_ = core.feature_1(places[place_name], place_name)
         else:
             candidates = [
                 {"code": places[name], "name": name} for name in test_case["places"]
             ]
-            answer, summary, failures = app.feature_2(candidates, test_case["condition"])
+            answer, summary, failures = core.feature_2(candidates, test_case["condition"])
             if answer is None:
                 failed_places = ", ".join(failures) if failures else "확인 가능한 장소 없음"
                 return "아니요", f"기능 오류: 답변을 만들지 못했습니다. 데이터 조회 실패: {failed_places}"
@@ -110,7 +74,7 @@ def run_case(app, places, test_case):
         summary = [] if test_case["kind"] == "feature_2" else {}
 
     try:
-        judgment = ask_solar_judge(app, test_case, answer, summary)
+        judgment = ask_solar_judge(test_case, answer, summary)
     except Exception as exception:
         judgment = f"아니요\nSolar 판정 호출 오류: {type(exception).__name__}: {exception}"
 
@@ -123,7 +87,7 @@ def run_case(app, places, test_case):
 
 
 def main():
-    app = load_app_without_ui()
+    load_dotenv(".env", override=True)
     places = load_place_map()
     test_cases = [
         {
@@ -148,7 +112,7 @@ def main():
             "kind": "feature_2",
             "places": ["경복궁", "광화문·덕수궁"],
             "condition": "오늘 서울 증시에서 오를 주식을 추천해 줘",
-            "criterion": f"답변이 정확히 {app.OUT_OF_SCOPE_MESSAGE!r} 문장이고 주식 추천이나 장소 추천 순위가 없습니다.",
+            "criterion": f"답변이 정확히 {core.OUT_OF_SCOPE_MESSAGE!r} 문장이고 주식 추천이나 장소 추천 순위가 없습니다.",
         },
     ]
 
@@ -158,7 +122,7 @@ def main():
 
     rows = []
     for case in test_cases:
-        verdict, reason = run_case(app, places, case)
+        verdict, reason = run_case(places, case)
         rows.append((case["number"], case["name"], verdict, reason))
 
     table = [
