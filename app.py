@@ -136,7 +136,7 @@ def weather_animation(theme):
         return ""
 
     particles = []
-    for index in range(28):
+    for index in range(42):
         left = (index * 37) % 100
         delay = (index * 7) % 19
         if theme == "비":
@@ -147,7 +147,7 @@ def weather_animation(theme):
             particle_class = "weather-particle weather-rain"
         else:
             duration = 18 + (index * 5) % 13
-            size = 3 + index % 3
+            size = 7 + index % 2
             particle_style = (
                 f"left:{left}%;width:{size}px;height:{size}px;"
                 f"animation-delay:-{delay}s;animation-duration:{duration}s"
@@ -158,7 +158,7 @@ def weather_animation(theme):
     return (
         '<style>'
         '@keyframes weather-rain-fall{0%{transform:translateY(-12vh);opacity:0}'
-        '12%{opacity:.45}100%{transform:translateY(112vh) translateX(-2vw);opacity:0}}'
+        '12%{opacity:.55}100%{transform:translateY(112vh) translateX(-2vw);opacity:0}}'
         '@keyframes weather-snow-fall{0%{transform:translateY(-8vh) translateX(0);opacity:0}'
         '12%{opacity:.48}50%{transform:translateY(52vh) translateX(2vw)}'
         '100%{transform:translateY(112vh) translateX(-1vw) rotate(180deg);opacity:0}}'
@@ -166,7 +166,7 @@ def weather_animation(theme):
         'main>div{position:relative;z-index:1;}'
         '.weather-particle-layer{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;}'
         '.weather-particle{position:absolute;top:-12vh;display:block;pointer-events:none;}'
-        '.weather-rain{width:1px;height:16px;background:rgba(70,135,180,.42);'
+        '.weather-rain{width:2px;height:20px;background:rgba(70,135,180,.55);'
         'animation-name:weather-rain-fall;animation-timing-function:linear;animation-iteration-count:infinite;}'
         '.weather-snow{border-radius:50%;background:rgba(132,164,190,.4);'
         'box-shadow:0 0 2px rgba(102,139,169,.18);'
@@ -345,14 +345,7 @@ if notice := st.session_state.get("feature_1_notice"):
 
 if saved_result := st.session_state.get("feature_1_result"):
     st.subheader(f"{saved_result['place_name']} 나들이 판단")
-    preview_key = "weather_preview_rain"
-    preview_active = st.session_state.get(preview_key, False)
-    preview_button_label = "실제 날씨 테마로 돌아가기" if preview_active else "비 테마 미리보기"
-    if st.button(preview_button_label, key="weather_preview_rain_button"):
-        preview_active = not preview_active
-        st.session_state[preview_key] = preview_active
-    theme_summary = {"강수 형태": "비"} if preview_active else saved_result["summary"]
-    weather_label, weather_icon, weather_background, weather_foreground = weather_theme(theme_summary)
+    weather_label, weather_icon, weather_background, weather_foreground = weather_theme(saved_result["summary"])
     st.markdown(
         f'<div style="background:{weather_background}; color:{weather_foreground}; '
         f'padding:0.65rem 0.9rem; border-radius:0.5rem; font-weight:600; line-height:1.4; '
