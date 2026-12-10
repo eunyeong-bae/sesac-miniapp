@@ -164,3 +164,6 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-09 | 배경이 보이는데 브라우저 콘텐츠가 그려지지 않습니다 | app.py | stApp 배경 선택자에서 position·isolation을 제거해 Streamlit 기본 루트 레이아웃 유지 |
 | 2026-12-09 | AI 판단 카드 유리 질감을 더 분명하게 다듬어 주세요. 배치 속성은 건드리지 않습니다. | app.py | 카드 투명도를 38%로 낮추고 위쪽 흰색 그라데이션·밝은 테두리·넓고 옅은 그림자를 적용, 파란 원을 카드 가장자리 쪽으로 이동하고 경계를 선명하게 조정 |
 | 2026-12-09 | 화면은 바꾸지 말고 기능 로직을 core.py로 옮기고 테스트 대역을 정리해 주세요 | core.py, app.py, test_app.py, test_log.md | 서울 API·응답 요약·예측·Solar·기능 함수를 core.py로 분리하고 테스트가 core.py를 직접 불러오도록 정리 |
+| 2026-12-09 | st.navigation으로 멀티페이지 구조와 공통 헤더를 만들어 주세요 | app.py, pages/home.py, pages/place_detail.py, pages/compare.py, pages/common.py, pages/__init__.py | 숨김 내비게이션, 홈 카드, 상세·비교 페이지와 고정 유리 헤더, 파란 배경 및 공통 애니메이션을 구성 |
+| 2026-12-10 | 모든 CSS와 공통 HTML을 styles.py에 모으고 카드 선택자, 파란 배경 원, 헤더 여백을 정리해 주세요 | styles.py, app.py, pages/home.py, pages/place_detail.py | CSS 변수와 공통 스타일 주입을 추가하고 날씨 애니메이션 중복을 없앴으며, 유리 카드 key와 파란 배경 원을 조정하고 헤더 여백 중복을 제거 |
+| 2026-12-10 | 고정 헤더 아래 여백 관련한 요청을 다시 제거해 주세요 | styles.py | 헤더 spacer와 기존 높이를 복구 |
