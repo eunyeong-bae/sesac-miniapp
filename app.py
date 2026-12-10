@@ -4,7 +4,6 @@
 import streamlit as st
 from dotenv import load_dotenv
 
-from pages.common import weather_theme
 from styles import inject_styles
 
 # 바꿀 자리: SYSTEM_PROMPT 와 생성 파라미터
@@ -15,24 +14,46 @@ load_dotenv(".env", override=True)
 st.set_page_config(
     page_title="서울 나들이 타이밍",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
-home_page = st.Page("pages/home.py", title="처음", icon="🏙️", default=True)
-detail_page = st.Page("pages/place_detail.py", title="한 곳 자세히 보기", icon="📍")
+detail_page = st.Page(
+    "pages/place_detail.py",
+    title="한 곳 자세히 보기",
+    icon="📍",
+    default=True,
+)
 compare_page = st.Page("pages/compare.py", title="후보 비교 추천", icon="🧭")
 current_page = st.navigation(
-    [home_page, detail_page, compare_page],
+    [detail_page, compare_page],
     position="hidden",
 )
-weather_effect = None
-if current_page.title == detail_page.title:
-    result = st.session_state.get("feature_1_result")
-    if result:
-        weather_effect, *_ = weather_theme(result.get("summary", {}))
-        if weather_effect not in {"비", "눈"}:
-            weather_effect = None
 
-inject_styles(weather_effect)
+with st.sidebar:
+    st.markdown("### 서울 나들이 타이밍")
+    st.caption("혼잡도와 날씨를 보고 지금 갈 곳을 찾아보세요.")
+    if st.button(
+        "📍 한 곳 자세히 보기",
+        key="menu_detail",
+        type="primary" if current_page.title == detail_page.title else "secondary",
+        width="stretch",
+    ) and current_page.title != detail_page.title:
+        st.switch_page("pages/place_detail.py")
+    if st.button(
+        "🏆 후보 비교 추천",
+        key="menu_compare",
+        type="primary" if current_page.title == compare_page.title else "secondary",
+        width="stretch",
+    ) and current_page.title != compare_page.title:
+        st.switch_page("pages/compare.py")
+    st.button(
+        "💬 대화로 물어보기",
+        key="menu_chat",
+        disabled=True,
+        width="stretch",
+    )
+    st.caption("곧 제공")
+
+inject_styles()
 
 current_page.run()

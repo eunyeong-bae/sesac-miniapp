@@ -3,28 +3,31 @@ import streamlit as st
 
 from core import OUT_OF_SCOPE_MESSAGE, feature_2, load_places
 from pages.common import run_feature
+from styles import render_source_badge
+
+st.title("후보 비교 추천", anchor=False)
+st.write("후보 2~3곳과 원하는 조건을 입력하면 실시간 데이터를 바탕으로 비교합니다.")
 
 try:
     places = load_places()
 except (OSError, ValueError):
     st.error("장소 목록을 읽지 못했습니다. data/seoul_places.csv를 확인해 주세요.")
+    render_source_badge()
     st.stop()
 
-st.page_link("pages/home.py", label="← 처음으로")
-st.markdown('<h1 class="page-title">후보 비교 추천</h1>', unsafe_allow_html=True)
-st.write("후보 2~3곳과 원하는 조건을 입력하면 실시간 데이터를 바탕으로 비교합니다.")
-with st.form("feature_2_form"):
-    comparison_candidates = st.multiselect(
-        "비교할 후보 장소 (2~3곳)",
-        places,
-        format_func=lambda place: place["name"],
-        key="comparison_candidates",
-    )
-    comparison_condition = st.text_input(
-        "원하는 나들이 조건",
-        placeholder="예: 혼잡도가 낮고 비가 오지 않는 곳",
-    )
-    feature_2_submitted = st.form_submit_button("후보 장소 비교", type="primary")
+with st.container(border=True, key="glass-compare-form"):
+    with st.form("feature_2_form"):
+        comparison_candidates = st.multiselect(
+            "비교할 후보 장소 (2~3곳)",
+            places,
+            format_func=lambda place: place["name"],
+            key="comparison_candidates",
+        )
+        comparison_condition = st.text_input(
+            "원하는 나들이 조건",
+            placeholder="예: 혼잡도가 낮고 비가 오지 않는 곳",
+        )
+        feature_2_submitted = st.form_submit_button("후보 장소 비교", type="primary")
 
 if feature_2_submitted:
     if not comparison_candidates or not comparison_condition.strip():
@@ -67,3 +70,5 @@ if saved_result := st.session_state.get("feature_2_result"):
         st.write(answer)
         with st.expander("Solar에 전달한 장소별 요약 데이터"):
             st.json(summaries)
+
+render_source_badge()

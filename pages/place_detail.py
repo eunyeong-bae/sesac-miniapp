@@ -6,15 +6,23 @@ import streamlit as st
 
 from core import feature_1, load_places
 from pages.common import run_feature, weather_theme
-from styles import weather_banner_html
+from styles import (
+    apply_weather_background,
+    render_source_badge,
+    render_weather_layer,
+    weather_banner_html,
+)
+
+st.title("한 곳 자세히 보기", anchor=False)
+st.write("장소의 실시간 혼잡도와 날씨를 확인하고 지금 가기 좋은지 살펴봅니다.")
 
 try:
     places = load_places()
 except (OSError, ValueError):
     st.error("장소 목록을 읽지 못했습니다. data/seoul_places.csv를 확인해 주세요.")
+    render_source_badge()
     st.stop()
 
-st.page_link("pages/home.py", label="← 처음으로")
 selected_place = st.selectbox(
     "장소 검색",
     places,
@@ -23,8 +31,6 @@ selected_place = st.selectbox(
     format_func=lambda place: place["name"],
     key="selected_place",
 )
-st.markdown('<h1 class="page-title">한 곳 자세히 보기</h1>', unsafe_allow_html=True)
-st.write("장소의 실시간 혼잡도와 날씨를 확인하고 지금 가기 좋은지 살펴봅니다.")
 
 with st.form("feature_1_form"):
     feature_1_submitted = st.form_submit_button("실시간 나들이 정보 확인", type="primary")
@@ -56,7 +62,7 @@ if saved_result := st.session_state.get("feature_1_result"):
 
     title_col, timestamp_col = st.columns([2.4, 1])
     with title_col:
-        st.title(saved_result["place_name"])
+        st.subheader(saved_result["place_name"])
     with timestamp_col.container(border=True):
         st.caption("📡 데이터 기준 시각")
         st.write(
@@ -65,6 +71,8 @@ if saved_result := st.session_state.get("feature_1_result"):
         )
 
     weather_label, weather_icon, *_ = weather_theme(summary)
+    apply_weather_background(weather_label)
+    render_weather_layer(weather_label)
     st.markdown(
         weather_banner_html(weather_label, weather_icon, weather_label),
         unsafe_allow_html=True,
@@ -185,3 +193,4 @@ if saved_result := st.session_state.get("feature_1_result"):
         with column.container(border=True, key=f"glass-upcoming-{card_id}"):
             st.markdown(f"### {icon} {title}")
             st.caption("다음 업데이트에서 제공 예정")
+render_source_badge()
