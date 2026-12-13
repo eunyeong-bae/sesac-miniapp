@@ -182,3 +182,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-10 | 비 애니메이션의 불투명도와 회청색 강도를 조금 올려 주세요 | styles.py | 앞뒤 빗줄기 불투명도를 합계 0.25~0.4 범위로 높이고 색을 한 단계 진하게 조정, 개수·길이·속도 유지 |
 | 2026-12-10 | 눈 테스트용 버튼을 하나 만들어 주세요 | pages/place_detail.py | 눈 효과 미리보기와 실제 날씨 표시를 전환하는 테스트 버튼 추가 |
 | 2026-12-10 | 비 테마의 빗줄기 색과 불투명도만 밝게 바꿔 주세요 | styles.py | 빗줄기 그라데이션을 옅은 하늘색으로 바꾸고 불투명도를 0.3~0.5로 조정, 크기·개수·속도·배경 유지 |
+| 2026-12-13 | core.py의 Solar 호출을 langchain-upstage의 ChatUpstage로 바꾸고 테스트를 확인해 주세요 | core.py, pages/common.py, pyproject.toml, uv.lock, test_log.md | SystemMessage·HumanMessage와 명시적 API 키 전달을 적용하고 LangChain·Upstage 예외 매핑 및 의존성을 추가했으며 test_app.py 실행 결과를 기록 |

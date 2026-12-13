@@ -7,8 +7,9 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_upstage import ChatUpstage
 
-from solar import chat
 
 # 바꿀 자리: SYSTEM_PROMPT 와 생성 파라미터
 SYSTEM_PROMPT = """
@@ -196,15 +197,19 @@ def feature_1(place_code, place_name):
     if recommendation:
         summary.update(recommendation)
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": "아래 실시간 요약 데이터로 지금 나들이하기 좋은지 판단해 주세요.\n"
-            + str(summary),
-        },
+        SystemMessage(content=SYSTEM_PROMPT),
+        HumanMessage(
+            content="아래 실시간 요약 데이터로 지금 나들이하기 좋은지 판단해 주세요.\n"
+            + str(summary)
+        ),
     ]
-    result = chat(messages, model=MODEL, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
-    answer = result["choices"][0]["message"]["content"]
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    answer = model.invoke(messages).content
     return answer, summary, forecasts
 
 
@@ -222,14 +227,18 @@ def feature_2(candidates, condition):
         return None, summaries, failures
 
     messages = [
-        {"role": "system", "content": COMPARISON_SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": f"나들이 조건: {condition}\n장소별 실시간 요약 데이터:\n{summaries}",
-        },
+        SystemMessage(content=COMPARISON_SYSTEM_PROMPT),
+        HumanMessage(
+            content=f"나들이 조건: {condition}\n장소별 실시간 요약 데이터:\n{summaries}"
+        ),
     ]
-    result = chat(messages, model=MODEL, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
-    answer = result["choices"][0]["message"]["content"]
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    answer = model.invoke(messages).content
     return answer, summaries, failures
 
 

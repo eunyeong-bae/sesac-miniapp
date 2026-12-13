@@ -3,6 +3,8 @@ import os
 
 import requests
 import streamlit as st
+from langchain_core.exceptions import LangChainException
+from openai import APIError
 
 from core import KEY_HELP, SeoulAPIError
 
@@ -22,9 +24,10 @@ def weather_theme(summary):
 
 
 def error_text(error):
-    # 호출 실패를 상태 코드별 한글 안내로 바꿉니다
-    if isinstance(error, requests.HTTPError):
-        code = error.response.status_code
+    # 요청 라이브러리와 LangChain 제공자 예외에서 상태 코드를 찾아 안내합니다.
+    response = getattr(error, "response", None)
+    code = getattr(error, "status_code", None) or getattr(response, "status_code", None)
+    if code is not None:
         if code == 401:
             return "Solar 키가 맞지 않습니다(401). .env 의 UPSTAGE_API_KEY 를 확인합니다."
         if code == 403:
@@ -50,7 +53,7 @@ def run_feature(feature, *inputs):
         st.error(str(error))
     except (KeyError, IndexError, ValueError):  # 답이 예상과 다른 모양일 때
         st.error("Solar 가 예상과 다른 응답을 돌려줬습니다. 잠시 뒤 다시 누릅니다.")
-    except requests.RequestException as error:
+    except (requests.RequestException, APIError, LangChainException) as error:
         st.error(error_text(error))
     return None
 
