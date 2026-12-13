@@ -183,3 +183,5 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-10 | 눈 테스트용 버튼을 하나 만들어 주세요 | pages/place_detail.py | 눈 효과 미리보기와 실제 날씨 표시를 전환하는 테스트 버튼 추가 |
 | 2026-12-10 | 비 테마의 빗줄기 색과 불투명도만 밝게 바꿔 주세요 | styles.py | 빗줄기 그라데이션을 옅은 하늘색으로 바꾸고 불투명도를 0.3~0.5로 조정, 크기·개수·속도·배경 유지 |
 | 2026-12-13 | core.py의 Solar 호출을 langchain-upstage의 ChatUpstage로 바꾸고 테스트를 확인해 주세요 | core.py, pages/common.py, pyproject.toml, uv.lock, test_log.md | SystemMessage·HumanMessage와 명시적 API 키 전달을 적용하고 LangChain·Upstage 예외 매핑 및 의존성을 추가했으며 test_app.py 실행 결과를 기록 |
+| 2026-12-13 | pages/place_detail.py의 눈 애니메이션 테스트 버튼과 관련 코드를 제거해 주세요 | pages/place_detail.py | 테스트 버튼·세션 상태·미리보기 전환 분기를 제거하고 실제 날씨 테마와 styles.py 애니메이션 유지 |
+| 2026-12-13 | 두 페이지 폼의 보더를 제거해 주세요 | pages/place_detail.py, pages/compare.py | 기능 1·2 제출 버튼을 감싸는 폼의 border를 비활성화 |

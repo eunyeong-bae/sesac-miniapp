@@ -16,7 +16,7 @@ except (OSError, ValueError):
     st.stop()
 
 with st.container(border=True, key="glass-compare-form"):
-    with st.form("feature_2_form"):
+    with st.form("feature_2_form", border=False):
         comparison_candidates = st.multiselect(
             "비교할 후보 장소 (2~3곳)",
             places,
