@@ -26,6 +26,7 @@ with st.container(border=True, key="glass-compare-form"):
         comparison_condition = st.text_input(
             "원하는 나들이 조건",
             placeholder="예: 혼잡도가 낮고 비가 오지 않는 곳",
+            key="comparison_condition",
         )
         feature_2_submitted = st.form_submit_button("후보 장소 비교", type="primary")
 
@@ -38,18 +39,26 @@ if feature_2_submitted:
         st.session_state.pop("feature_2_notice", None)
         result = run_feature(feature_2, comparison_candidates, comparison_condition.strip())
         if result is not None:
+            successful_names = {summary["장소명"] for summary in result[2]}
+            failed_places = [
+                place["name"]
+                for place in comparison_candidates
+                if place["name"] not in successful_names
+            ]
             st.session_state["feature_2_result"] = {
                 "candidate_count": len(comparison_candidates),
-                "answer": result[0],
-                "summaries": result[1],
-                "failures": result[2],
+                "result": result[0],
+                "rank_info": result[1],
+                "summaries": result[2],
+                "failures": failed_places,
             }
 
 if notice := st.session_state.get("feature_2_notice"):
     st.info(notice)
 
 if saved_result := st.session_state.get("feature_2_result"):
-    answer = saved_result["answer"]
+    comparison_result = saved_result["result"]
+    rank_info = saved_result["rank_info"]
     summaries = saved_result["summaries"]
     failures = saved_result["failures"]
     if failures:
@@ -57,17 +66,27 @@ if saved_result := st.session_state.get("feature_2_result"):
             f"데이터를 불러오지 못한 장소: {', '.join(failures)}. "
             f"{saved_result['candidate_count']}곳 중 {len(summaries)}곳의 데이터를 불러왔습니다."
         )
-    if answer is None:
+    if comparison_result is None:
         st.info("데이터를 불러온 장소가 없어 추천을 만들 수 없습니다. 잠시 뒤 다시 시도해 주세요.")
-    elif answer.strip() == OUT_OF_SCOPE_MESSAGE:
-        st.info("나들이와 관계없는 조건입니다. 나들이 조건을 입력해 주세요.")
+    elif comparison_result.out_of_scope:
+        st.info(OUT_OF_SCOPE_MESSAGE)
     else:
-        if len(summaries) == 1:
-            st.info("1곳만 확인할 수 있어 순위 없이 보여 줍니다.")
-            st.markdown("**장소별 조건 확인**")
-        else:
-            st.markdown("**추천 순위와 장소별 이유**")
-        st.write(answer)
+        comments = {place.name: place.comment for place in comparison_result.places}
+        display_order = rank_info or [
+            {"장소명": summary["장소명"], "순위": None}
+            for summary in summaries
+        ]
+        for index, ranked_place in enumerate(display_order, start=1):
+            place_name = ranked_place["장소명"]
+            title = (
+                place_name
+                if ranked_place["순위"] is None
+                else f"{ranked_place['순위']}위 · {place_name}"
+            )
+            with st.container(key=f"glass-compare-place-{index}"):
+                st.markdown(f"### {title}")
+                st.write(comments.get(place_name) or "설명을 불러오지 못했어요")
+        st.info(comparison_result.conclusion)
         with st.expander("Solar에 전달한 장소별 요약 데이터"):
             st.json(summaries)
 

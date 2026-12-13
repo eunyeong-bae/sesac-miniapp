@@ -62,6 +62,7 @@ def inject_styles():
             box-shadow: var(--shadow-card);
             color: var(--color-primary);
         }
+        [class*="st-key-glass-compare-place-"] { padding: 1rem 1.25rem; }
         [data-testid="stSidebar"] {
             background-color: var(--glass-bg);
             -webkit-backdrop-filter: blur(16px) saturate(145%);

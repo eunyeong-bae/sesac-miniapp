@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import requests
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_upstage import ChatUpstage
+from pydantic import BaseModel, Field
 
 
 # 바꿀 자리: SYSTEM_PROMPT 와 생성 파라미터
@@ -36,30 +37,17 @@ COMPARISON_SYSTEM_PROMPT = """[역할]
 
 [배경]
 사용자는 후보 장소 여러 곳과 원하는 조건을 입력하고, 지금 어디로 가면 좋을지 순위를 보고 결정하려고 합니다.
-제공되는 데이터는 장소별 혼잡도와 날씨를 요약한 것입니다. 혼잡도 단계는 여유 < 보통 < 약간 붐빔 < 붐빔 순입니다.
+제공되는 데이터는 장소별 혼잡도와 날씨를 요약한 것입니다.
 
 [할 일]
-- 조건이 서울 나들이 장소 선택과 관계없으면 다른 내용 없이 정확히 다음 문장만 출력합니다: 나들이와 관계없는 조건입니다.
+- 조건이 서울 나들이 장소 선택과 관계없으면 out_of_scope를 true로 설정하고 장소 설명은 비웁니다.
 - 사용자 조건과 제공된 데이터만 근거로 장소를 비교합니다. 비 여부와 혼잡도도 제공된 데이터로만 판단합니다.
-- 순위는 비가 오지 않는 곳을 먼저 두고, 그다음 혼잡도가 낮은 순으로 정합니다.
-- 비 여부와 혼잡도가 모두 같은 장소는 공동 순위로 표시하고, 다음 순위는 공동 순위 장소 수만큼 건너뜁니다.
-- 제공된 장소가 한 곳뿐이면 순위를 매기지 않습니다.
-- 데이터에 없는 수치나 사실은 만들지 않으며, 판단에 필요한 값이 없으면 알 수 없다고 밝힙니다.
-
-[출력 형식]
-- 각 장소는 "N위. 장소명" 줄 다음에, 혼잡도와 날씨가 사용자 조건에 맞는지 친근한 한두 문장으로 설명합니다. 장소가 한 곳이면 순위 없이 장소명만 씁니다.
-- ✅/❌ 아이콘이나 세부 조건별 줄은 쓰지 않습니다.
-- 마지막에 총평 한 문장을 씁니다. 위 결과를 반복하지 말고 "그래서 지금 어디로 가면 좋은지" 추천하며, 충족하지 못한 조건이 있으면 보완 방법도 그 문장에 함께 씁니다.
+- 순위는 코드가 계산해 함께 제공합니다. 순위를 바꾸거나 새로 매기지 말고 그 순위를 근거로 설명합니다.
+- 데이터에 없는 수치나 사실을 만들지 않습니다. 판단에 필요한 값이 없으면 알 수 없다고 밝힙니다.
+- ✅/❌ 아이콘을 쓰지 않습니다.
 - 한국어로 작성합니다.
 
-[예시]
-1위. 경복궁
-사람이 적고 비도 안 와서 지금 걷기 딱 좋아요.
-
-2위. 북촌한옥마을
-비는 안 오지만 사람이 조금 많은 편이에요.
-
-지금은 경복궁으로 가고, 북촌은 사람이 빠지는 저녁에 들러 보세요."""
+응답 스키마의 필드 설명과 장소 순위를 따라 구조화된 결과를 작성합니다."""
 
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 MODEL = "solar-mini-4-5"
@@ -74,6 +62,17 @@ KEY_HELP = ".env 파일에 UPSTAGE_API_KEY와 SEOUL_API_KEY를 설정합니다. 
 
 class SeoulAPIError(Exception):
     """서울시 실시간 도시데이터를 가져오거나 해석하지 못했을 때 발생합니다."""
+
+
+class PlaceComment(BaseModel):
+    name: str = Field(description="제공된 장소별 요약 데이터에 있는 장소명을 그대로 씁니다.")
+    comment: str = Field(description="혼잡도와 날씨가 사용자 조건에 맞는지 친근한 한두 문장으로 설명합니다.")
+
+
+class CompareResult(BaseModel):
+    out_of_scope: bool = Field(description="조건이 서울 나들이 장소 선택과 관계없으면 true로 설정합니다.")
+    places: list[PlaceComment] = Field(description="장소별 설명 목록입니다. 계산된 순위 정보의 순서를 따르고 장소명을 그대로 씁니다.")
+    conclusion: str = Field(description="결과를 반복하지 않고 지금 갈 곳을 한 문장으로 추천하며, 충족하지 못한 조건의 보완 방법을 덧붙입니다.")
 
 
 def load_places():
@@ -143,6 +142,77 @@ def summarize_citydata(place_name, citydata):
     if len(summary) == 1:
         raise SeoulAPIError("서울시 응답에 혼잡도와 날씨 정보가 없습니다.")
     return summary
+
+
+def _rain_status(summary):
+    """요약 데이터에서 비가 오는지 판별하고, 알 수 없으면 None을 돌려줍니다."""
+    no_rain_terms = ("없음", "없어요", "없습니다", "없다", "무강수", "강수 없음", "0mm", "no precipitation")
+    rain_terms = ("비", "소나기", "빗방울", "rain", "shower")
+
+    precipitation_type = str(summary.get("강수 형태", "")).strip().lower()
+    if precipitation_type:
+        if any(term in precipitation_type for term in no_rain_terms) or precipitation_type in {"0", "0.0"}:
+            return False
+        if any(term in precipitation_type for term in rain_terms):
+            return True
+        if "눈" in precipitation_type:
+            return False
+
+    precipitation_message = str(summary.get("강수 안내", "")).strip().lower()
+    if precipitation_message:
+        if any(term in precipitation_message for term in no_rain_terms):
+            return False
+        if any(term in precipitation_message for term in rain_terms):
+            return True
+        if "눈" in precipitation_message:
+            return False
+
+    amount = str(summary.get("강수량", "")).strip().lower().replace("mm", "").strip()
+    try:
+        return float(amount) > 0
+    except ValueError:
+        return None
+
+
+def rank_places(summaries):
+    """비가 오지 않는 곳과 혼잡도가 낮은 곳을 먼저 정렬해 순위를 매깁니다."""
+    if len(summaries) <= 1:
+        return None
+
+    congestion_order = {"여유": 0, "보통": 1, "약간 붐빔": 2, "붐빔": 3}
+    ranked = []
+    for index, summary in enumerate(summaries):
+        rain = _rain_status(summary)
+        congestion = str(summary.get("혼잡도 단계", "")).strip()
+        congestion_rank = congestion_order.get(congestion)
+        is_complete = rain is not None and congestion_rank is not None
+        sort_key = (
+            0 if is_complete else 1,
+            int(rain) if rain is not None else 0,
+            congestion_rank if congestion_rank is not None else 0,
+            index,
+        )
+        ranked.append((sort_key, summary, rain, congestion if congestion_rank is not None else None))
+
+    ranked.sort(key=lambda item: item[0])
+    rank_info = []
+    previous_key = None
+    previous_rank = None
+    for position, (sort_key, summary, rain, congestion) in enumerate(ranked, start=1):
+        comparison_key = sort_key[:3] if sort_key[0] == 0 else None
+        if comparison_key is not None and comparison_key == previous_key:
+            rank = previous_rank
+        else:
+            rank = position
+        rank_info.append({
+            "장소명": summary.get("장소명", ""),
+            "순위": rank,
+            "비 여부": rain,
+            "혼잡도 단계": congestion,
+        })
+        previous_key = comparison_key
+        previous_rank = rank
+    return rank_info
 
 
 def summarize_forecasts(citydata):
@@ -215,21 +285,25 @@ def feature_1(place_code, place_name):
 
 def feature_2(candidates, condition):
     summaries = []
-    failures = []
     for place in candidates:
         try:
             citydata = get_citydata(place["code"])
             summaries.append(summarize_citydata(place["name"], citydata))
         except (SeoulAPIError, requests.RequestException, KeyError, ValueError):
-            failures.append(place["name"])
+            continue
 
     if not summaries:
-        return None, summaries, failures
+        return None, None, summaries
 
+    rank_info = rank_places(summaries)
     messages = [
         SystemMessage(content=COMPARISON_SYSTEM_PROMPT),
         HumanMessage(
-            content=f"나들이 조건: {condition}\n장소별 실시간 요약 데이터:\n{summaries}"
+            content=(
+                f"나들이 조건: {condition}\n"
+                f"장소별 실시간 요약 데이터:\n{summaries}\n"
+                f"계산된 순위 정보(이 순서를 유지):\n{rank_info if rank_info is not None else '성공한 장소가 1곳이므로 순위 없음'}"
+            )
         ),
     ]
     model = ChatUpstage(
@@ -238,7 +312,7 @@ def feature_2(candidates, condition):
         max_tokens=MAX_TOKENS,
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
-    answer = model.invoke(messages).content
-    return answer, summaries, failures
+    result = model.with_structured_output(CompareResult).invoke(messages)
+    return result, rank_info, summaries
 
 

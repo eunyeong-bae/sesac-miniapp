@@ -185,3 +185,6 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-13 | core.py의 Solar 호출을 langchain-upstage의 ChatUpstage로 바꾸고 테스트를 확인해 주세요 | core.py, pages/common.py, pyproject.toml, uv.lock, test_log.md | SystemMessage·HumanMessage와 명시적 API 키 전달을 적용하고 LangChain·Upstage 예외 매핑 및 의존성을 추가했으며 test_app.py 실행 결과를 기록 |
 | 2026-12-13 | pages/place_detail.py의 눈 애니메이션 테스트 버튼과 관련 코드를 제거해 주세요 | pages/place_detail.py | 테스트 버튼·세션 상태·미리보기 전환 분기를 제거하고 실제 날씨 테마와 styles.py 애니메이션 유지 |
 | 2026-12-13 | 두 페이지 폼의 보더를 제거해 주세요 | pages/place_detail.py, pages/compare.py | 기능 1·2 제출 버튼을 감싸는 폼의 border를 비활성화 |
+| 2026-12-13 | feature_2에 구조화 출력을 적용하고 판정은 코드에서 계산하도록 바꿔 주세요 | core.py, pages/compare.py, test_app.py, test_log.md | Python 순위 계산·Pydantic 결과 스키마·순위별 카드 및 구조화 결과·순위 단위 테스트 추가, test_app.py 실행 기록 |
+| 2026-12-13 | compare.py의 display_order 카드 안쪽 여백을 조정해 주세요 | styles.py | 비교 결과 카드에 좌우 20px·상하 16px 패딩을 적용해 텍스트 여백 확보 |
+| 2026-12-13 | 사이드바 메뉴 전환 시 이전 화면 값을 초기화해 주세요 | app.py, pages/compare.py | 메뉴 전환 때 양쪽 페이지의 결과·안내·입력 상태를 지우고 비교 조건 입력에 명시적 키 추가 |

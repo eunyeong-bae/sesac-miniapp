@@ -26,13 +26,26 @@ def load_place_map():
         }
 
 
-def ask_solar_judge(test_case, answer, summary):
+def result_to_readable_text(result):
+    """판정 결과를 Solar 심사자가 읽을 수 있는 한국어 텍스트로 바꿉니다."""
+    if isinstance(result, core.CompareResult):
+        return (
+            f"범위 밖 조건: {result.out_of_scope}\n"
+            f"장소별 설명: {[place.model_dump() for place in result.places]}\n"
+            f"총평: {result.conclusion}"
+        )
+    return str(result)
+
+
+def ask_solar_judge(test_case, result, summary, ranking=None):
+    readable_result = result_to_readable_text(result)
     prompt = (
         "아래 앱 답변이 확인할 점을 만족하는지 판단하세요. 제공한 요약 데이터도 대조해 "
         "답변 이유에 사용된 값이 요약 데이터와 일치하는지 확인하세요.\n"
         "반드시 첫 줄은 '예' 또는 '아니요'만 쓰고, 다음 줄에는 근거를 한 줄로 작성하세요.\n"
         f"확인할 점: {test_case['criterion']}\n"
-        f"기능 답변: {answer}\n"
+        f"기능 답변: {readable_result}\n"
+        f"Python 계산 순위: {ranking}\n"
         f"Solar에 전달한 요약 데이터: {summary}"
     )
     result = chat(
@@ -50,31 +63,63 @@ def ask_solar_judge(test_case, answer, summary):
     return result["choices"][0]["message"]["content"].strip()
 
 
+def test_rank_places():
+    """순위 우선순위, 공동 순위, 단일 장소와 누락 데이터 처리를 확인합니다."""
+    ranked = core.rank_places([
+        {"장소명": "비가 오지만 한산", "강수 형태": "비", "혼잡도 단계": "여유"},
+        {"장소명": "맑지만 붐빔", "강수 형태": "없음", "혼잡도 단계": "붐빔"},
+        {"장소명": "맑고 한산", "강수 형태": "없음", "혼잡도 단계": "여유"},
+    ])
+    assert [place["장소명"] for place in ranked] == ["맑고 한산", "맑지만 붐빔", "비가 오지만 한산"]
+
+    tied = core.rank_places([
+        {"장소명": "가", "강수 형태": "없음", "혼잡도 단계": "여유"},
+        {"장소명": "나", "강수 형태": "없음", "혼잡도 단계": "여유"},
+        {"장소명": "다", "강수 형태": "없음", "혼잡도 단계": "보통"},
+    ])
+    assert [place["순위"] for place in tied] == [1, 1, 3]
+
+    with_missing = core.rank_places([
+        {"장소명": "혼잡도 정보 없음", "강수 형태": "없음"},
+        {"장소명": "비 여부 정보 없음", "혼잡도 단계": "여유"},
+        {"장소명": "정보 있음", "강수 형태": "없음", "혼잡도 단계": "약간 붐빔"},
+    ])
+    assert [place["장소명"] for place in with_missing] == [
+        "정보 있음", "혼잡도 정보 없음", "비 여부 정보 없음"
+    ]
+    assert core.rank_places([{"장소명": "한 곳", "혼잡도 단계": "여유"}]) is None
+
+
 def run_case(places, test_case):
-    answer = ""
+    result = ""
     summary = None
+    ranking = None
     try:
         if test_case["kind"] == "feature_1":
             place_name = test_case["places"][0]
-            answer, summary, *_ = core.feature_1(places[place_name], place_name)
+            result, summary, *_ = core.feature_1(places[place_name], place_name)
         else:
             candidates = [
                 {"code": places[name], "name": name} for name in test_case["places"]
             ]
-            answer, summary, failures = core.feature_2(candidates, test_case["condition"])
-            if answer is None:
-                failed_places = ", ".join(failures) if failures else "확인 가능한 장소 없음"
+            result, ranking, summary = core.feature_2(candidates, test_case["condition"])
+            if result is None:
+                failed_places = "확인 가능한 장소 없음"
                 return "아니요", f"기능 오류: 답변을 만들지 못했습니다. 데이터 조회 실패: {failed_places}"
+            if test_case.get("expect_out_of_scope"):
+                if result.out_of_scope:
+                    return "예", "구조화 결과의 out_of_scope가 true입니다."
+                return "아니요", "구조화 결과의 out_of_scope가 false입니다."
     except Exception as exception:
         return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
 
-    if not isinstance(answer, str) or not answer.strip():
+    if isinstance(result, str) and not result.strip():
         return "아니요", "기능 오류: 기능 함수가 답변을 반환하지 않았습니다."
     if summary is None:
         summary = [] if test_case["kind"] == "feature_2" else {}
 
     try:
-        judgment = ask_solar_judge(test_case, answer, summary)
+        judgment = ask_solar_judge(test_case, result, summary, ranking)
     except Exception as exception:
         judgment = f"아니요\nSolar 판정 호출 오류: {type(exception).__name__}: {exception}"
 
@@ -88,6 +133,7 @@ def run_case(places, test_case):
 
 def main():
     load_dotenv(".env", override=True)
+    test_rank_places()
     places = load_place_map()
     test_cases = [
         {
@@ -112,7 +158,8 @@ def main():
             "kind": "feature_2",
             "places": ["경복궁", "광화문·덕수궁"],
             "condition": "오늘 서울 증시에서 오를 주식을 추천해 줘",
-            "criterion": f"답변이 정확히 {core.OUT_OF_SCOPE_MESSAGE!r} 문장이고 주식 추천이나 장소 추천 순위가 없습니다.",
+            "expect_out_of_scope": True,
+            "criterion": f"CompareResult.out_of_scope가 true이고 화면에는 {core.OUT_OF_SCOPE_MESSAGE!r}만 표시됩니다.",
         },
     ]
 
