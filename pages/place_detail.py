@@ -13,6 +13,13 @@ from styles import (
     weather_banner_html,
 )
 
+SNOW_PREVIEW_KEY = "feature_1_snow_preview"
+
+
+def toggle_snow_preview():
+    st.session_state[SNOW_PREVIEW_KEY] = not st.session_state.get(SNOW_PREVIEW_KEY, False)
+
+
 st.title("한 곳 자세히 보기", anchor=False)
 st.write("장소의 실시간 혼잡도와 날씨를 확인하고 지금 가기 좋은지 살펴봅니다.")
 
@@ -34,6 +41,13 @@ selected_place = st.selectbox(
 
 with st.form("feature_1_form"):
     feature_1_submitted = st.form_submit_button("실시간 나들이 정보 확인", type="primary")
+
+snow_preview = st.session_state.get(SNOW_PREVIEW_KEY, False)
+st.button(
+    "🌦️ 실제 날씨로 돌아가기" if snow_preview else "❄️ 눈 애니메이션 테스트",
+    key="weather_snow_preview_button",
+    on_click=toggle_snow_preview,
+)
 
 if feature_1_submitted:
     if selected_place is None:
@@ -71,6 +85,9 @@ if saved_result := st.session_state.get("feature_1_result"):
         )
 
     weather_label, weather_icon, *_ = weather_theme(summary)
+    if st.session_state.get(SNOW_PREVIEW_KEY, False):
+        weather_label, weather_icon = "눈", "❄️"
+
     apply_weather_background(weather_label)
     render_weather_layer(weather_label)
     st.markdown(
@@ -193,4 +210,8 @@ if saved_result := st.session_state.get("feature_1_result"):
         with column.container(border=True, key=f"glass-upcoming-{card_id}"):
             st.markdown(f"### {icon} {title}")
             st.caption("다음 업데이트에서 제공 예정")
+elif st.session_state.get(SNOW_PREVIEW_KEY, False):
+    apply_weather_background("눈")
+    render_weather_layer("눈")
+
 render_source_badge()

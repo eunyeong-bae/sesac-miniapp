@@ -21,8 +21,8 @@ def inject_styles():
             --color-orb-two: rgba(88, 153, 211, 0.13);
             --color-orb-three: rgba(120, 169, 211, 0.12);
             --color-glass-fade: rgba(255, 255, 255, 0);
-            --color-rain-back: rgba(61, 83, 102, 0.38);
-            --color-rain-front: rgba(43, 64, 83, 0.78);
+            --color-rain-back: rgba(204, 229, 243, 0.72);
+            --color-rain-front: rgba(239, 248, 255, 0.9);
             --color-rain-veil: rgba(112, 120, 128, 0.02);
             --color-snowflake: rgba(255, 255, 255, 0.9);
             --glass-bg: rgba(255, 255, 255, 0.38);
@@ -178,12 +178,12 @@ def render_weather_layer(theme):
             angle = rng.uniform(8, 14)
             if index % 2 == 0:
                 duration = rng.uniform(1.4, 1.8)
-                opacity = rng.uniform(0.15, 0.22)
+                opacity = rng.uniform(0.3, 0.4)
                 particle_class = "weather-particle weather-rain-back"
                 particles = back_particles
             else:
                 duration = rng.uniform(1.0, 1.4)
-                opacity = rng.uniform(0.23, 0.3)
+                opacity = rng.uniform(0.4, 0.5)
                 particle_class = "weather-particle weather-rain-front"
                 particles = front_particles
             style = (
