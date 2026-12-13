@@ -29,6 +29,23 @@ current_page = st.navigation(
     position="hidden",
 )
 
+PAGE_STATE_KEYS = (
+    "feature_1_notice",
+    "feature_1_result",
+    "selected_place",
+    "feature_2_notice",
+    "feature_2_result",
+    "comparison_candidates",
+    "comparison_condition",
+)
+
+
+def clear_page_state():
+    """메뉴를 바꿀 때 두 페이지의 입력과 결과를 초기화합니다."""
+    for key in PAGE_STATE_KEYS:
+        st.session_state.pop(key, None)
+
+
 with st.sidebar:
     st.markdown("### 서울 나들이 타이밍")
     st.caption("혼잡도와 날씨를 보고 지금 갈 곳을 찾아보세요.")
@@ -38,6 +55,7 @@ with st.sidebar:
         type="primary" if current_page.title == detail_page.title else "secondary",
         width="stretch",
     ) and current_page.title != detail_page.title:
+        clear_page_state()
         st.switch_page("pages/place_detail.py")
     if st.button(
         "🏆 후보 비교 추천",
@@ -45,6 +63,7 @@ with st.sidebar:
         type="primary" if current_page.title == compare_page.title else "secondary",
         width="stretch",
     ) and current_page.title != compare_page.title:
+        clear_page_state()
         st.switch_page("pages/compare.py")
     st.button(
         "💬 대화로 물어보기",
