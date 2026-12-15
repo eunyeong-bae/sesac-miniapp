@@ -2,7 +2,7 @@
 import streamlit as st
 
 from core import OUT_OF_SCOPE_MESSAGE, feature_2, load_places
-from pages.common import render_rank_cards, run_feature
+from views.common import render_rank_cards, run_feature
 from styles import render_source_badge
 
 st.title("후보 비교 추천", anchor=False)

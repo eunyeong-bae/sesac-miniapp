@@ -32,7 +32,7 @@ https://sesac-miniapp-presentation.vercel.app/
 
 ### 시스템 구조
 
-1. 사용자가 Streamlit 화면(pages/place_detail.py, pages/compare.py)에서 장소와 조건을 고릅니다.
+1. 사용자가 Streamlit 화면(views/place_detail.py, views/compare.py)에서 장소와 조건을 고릅니다.
 2. 빈 입력과 후보 수는 화면에서 먼저 확인하고, 문제가 있으면 API를 부르지 않고 안내합니다.
 3. core.py가 서울시 실시간 도시데이터 API를 장소마다 호출합니다.
 4. 긴 응답 JSON에서 혼잡도, 날씨, 혼잡도 예측 등 필요한 필드만 Python으로 뽑아 요약하고, 추천 방문 시간과 비교 순위도 Python이 계산합니다.
@@ -105,7 +105,7 @@ https://sesac-miniapp-presentation.vercel.app/
 - 적용한 곳(파일과 함수):
   - core.py의 feature_1, feature_2: solar.py의 chat() 대신 ChatUpstage로 호출하고 SystemMessage와 HumanMessage로 전달
   - core.py의 SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT: 한 덩어리였던 지시문을 [역할]/[배경]/[할 일]/[출력 형식]/[예시]로 나눔
-  - core.py의 rank_places, CompareResult, feature_2와 pages/compare.py: 비교 결과를 스키마 데이터로 받아 장소별 카드로 표시
+  - core.py의 rank_places, CompareResult, feature_2와 views/compare.py: 비교 결과를 스키마 데이터로 받아 장소별 카드로 표시
 - 달라진 점:
   - 전에는 순위를 Solar가 글 속에서 정해서, 같은 조건에서도 순위가 흔들렸고 테스트 2를 통과하지 못했습니다. 장소명과 설명이 한 줄로 붙어 나와 읽기도 어려웠습니다.
   - 지금은 순위를 코드(rank_places)가 비 여부 → 혼잡도 순으로 계산하고, Solar는 장소별 설명(comment)과 총평(conclusion)만 데이터로 돌려줍니다. 화면은 "N위 · 장소명" 카드로 나뉘어 나옵니다.
@@ -218,3 +218,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-15 | 후보 비교에서 교통 조건을 넣으면 교통 데이터도 순위에 반영해 주세요 | core.py, pages/common.py, pages/chat.py, test_app.py, test_log.md, CLAUDE.md | 조건의 종류를 Solar가 고르고 도로 상황·지하철역을 순위 계산에 추가, 카드에 순위 기준과 교통 값 표시, 테스트 7개 추가 |
 | 2026-12-15 | "한 곳 자세히 보기"의 가는 방법을 누르면 펼쳐지게 해 주세요 | pages/place_detail.py, styles.py | 가는 방법 카드 4개를 펼침 메뉴로 접어 두고 다른 카드와 같은 모양으로 맞춤 |
 | 2026-12-15 | 후보 비교에서 지하철역 이름을 나열하지 않게 해 주세요 | core.py, pages/common.py, test_app.py, test_log.md, CLAUDE.md | 비교 카드와 Solar 설명에서 역 이름을 빼고 역 정보가 없는 곳만 표시, 챗봇이 장소 없는 주차 질문을 없는 정보로 답하던 문제 수정 |
+| 2026-12-15 | 앱이 막 켜졌을 때 메뉴 주소로 바로 들어와도 화면이 정상으로 나오게 고쳐 주세요 | app.py, pages/ → views/(chat.py, common.py, compare.py, place_detail.py, __init__.py), README.md, test_log.md, CLAUDE.md | Streamlit이 pages 폴더를 자동 메뉴로 인식해 app.py를 건너뛰던 문제를 폴더 이름을 views로 바꿔 해결 |

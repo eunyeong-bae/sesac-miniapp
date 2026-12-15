@@ -17,18 +17,18 @@ st.set_page_config(
     initial_sidebar_state="auto",  # 모바일에서는 본문을 덮지 않게 접힌 채 시작합니다
 )
 
-chat_page = st.Page("pages/chat.py", title="대화로 물어보기", icon="💬", default=True)
-detail_page = st.Page("pages/place_detail.py", title="한 곳 자세히 보기", icon="📍")
-compare_page = st.Page("pages/compare.py", title="후보 비교 추천", icon="🧭")
+chat_page = st.Page("views/chat.py", title="대화로 물어보기", icon="💬", default=True)
+detail_page = st.Page("views/place_detail.py", title="한 곳 자세히 보기", icon="📍")
+compare_page = st.Page("views/compare.py", title="후보 비교 추천", icon="🧭")
 current_page = st.navigation(
     [chat_page, detail_page, compare_page],
     position="hidden",
 )
 
 MENU_ITEMS = (
-    ("💬 대화로 물어보기", "menu_chat", chat_page, "pages/chat.py"),
-    ("📍 한 곳 자세히 보기", "menu_detail", detail_page, "pages/place_detail.py"),
-    ("🏆 후보 비교 추천", "menu_compare", compare_page, "pages/compare.py"),
+    ("💬 대화로 물어보기", "menu_chat", chat_page, "views/chat.py"),
+    ("📍 한 곳 자세히 보기", "menu_detail", detail_page, "views/place_detail.py"),
+    ("🏆 후보 비교 추천", "menu_compare", compare_page, "views/compare.py"),
 )
 
 # 대화(chat_messages)는 다른 메뉴에 다녀와도 이어지도록 여기에 넣지 않습니다.

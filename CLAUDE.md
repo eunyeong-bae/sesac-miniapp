@@ -14,7 +14,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - LLM: Upstage Solar Mini 4.5 (`solar-mini-4-5`) via LangChain `ChatUpstage` (langchain-upstage)
 - 데이터: 서울 열린데이터광장 실시간 도시데이터 API (`citydata`)
 - requests, python-dotenv, pydantic
-- `pydantic`(core.py)과 `openai`(pages/common.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
+- `pydantic`(core.py)과 `openai`(views/common.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
   langchain-upstage를 통해 설치된다
 
 ## 폴더 구조
@@ -33,11 +33,11 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
     도로·지하철은 `feature_2` 비교로 넘기고, 주차·따릉이만 물으면 한 곳씩 묻도록 안내한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
-- `pages/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
+- `views/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
   이름에 맞는 장소가 여럿이면 버튼으로 고르게 하고, 대화는 `chat_messages`에 저장해 메뉴를 옮겨도 유지한다
-- `pages/place_detail.py`: "한 곳 자세히 보기". 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
-- `pages/compare.py`: "후보 비교 추천". 결과는 "N위 · 장소명" glass 카드 + conclusion 강조
-- `pages/common.py`: 공통 헬퍼. `call_feature`(키 확인, spinner, 예외 처리 후 (결과, 오류 안내) 반환), `run_feature`(오류를 화면에 표시),
+- `views/place_detail.py`: "한 곳 자세히 보기". 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
+- `views/compare.py`: "후보 비교 추천". 결과는 "N위 · 장소명" glass 카드 + conclusion 강조
+- `views/common.py`: 공통 헬퍼. `call_feature`(키 확인, spinner, 예외 처리 후 (결과, 오류 안내) 반환), `run_feature`(오류를 화면에 표시),
   `render_metric_cards`·`render_rank_cards`·`render_access_cards`(챗봇과 기존 페이지가 함께 쓰는 카드),
   `error_text`(Solar/LangChain 예외 → 사용자 안내 문구), `weather_theme`(날씨 테마 판정)
 - `styles.py`: 모든 CSS와 공통 HTML (`inject_styles()`), 날씨 배경·비/눈 애니메이션
@@ -86,6 +86,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - `ACDNT_CNTRL_STTS` 6곳, `LIVE_DST_MESSAGE` 14곳: 사고·통제, 재난문자. 평소에는 비어 있는 것이 정상
 
 ## Streamlit / CSS 함정 (이미 겪은 것)
+- 메뉴 파일 폴더 이름을 `pages`로 하지 않는다. Streamlit이 `pages/`를 자동 메뉴로 인식해, 앱이 막 켜졌을 때
+  `/place_detail`로 바로 들어오면 `app.py`를 건너뛰고(디자인·키 없음) 그 파일만 실행한다. 그래서 `views/`를 쓴다.
 - 배경은 `[data-testid="stApp"]`에 background 속성만 준다. position, height, display를 건드리면
   stAppViewContainer 높이가 0이 되어 화면이 사라진다.
 - glass 카드는 `st.container(key="glass-...")` → `[class*="st-key-glass-"]` 선택자 하나로 스타일링.

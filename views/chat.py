@@ -11,7 +11,7 @@ from core import (
     load_places,
     route_question,
 )
-from pages.common import call_feature, render_access_cards, render_metric_cards, render_rank_cards
+from views.common import call_feature, render_access_cards, render_metric_cards, render_rank_cards
 from styles import render_source_badge
 
 EXAMPLE_QUESTIONS = (

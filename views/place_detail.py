@@ -2,7 +2,7 @@
 import streamlit as st
 
 from core import feature_1, load_places
-from pages.common import display_value, render_access_cards, render_metric_cards, run_feature, weather_theme
+from views.common import display_value, render_access_cards, render_metric_cards, run_feature, weather_theme
 from styles import (
     apply_weather_background,
     render_source_badge,
