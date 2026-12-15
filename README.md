@@ -207,3 +207,5 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-13 | compare.py의 display_order 카드 안쪽 여백을 조정해 주세요 | styles.py | 비교 결과 카드에 좌우 20px·상하 16px 패딩을 적용해 텍스트 여백 확보 |
 | 2026-12-13 | 사이드바 메뉴 전환 시 이전 화면 값을 초기화해 주세요 | app.py, pages/compare.py | 메뉴 전환 때 양쪽 페이지의 결과·안내·입력 상태를 지우고 비교 조건 입력에 명시적 키 추가 |
 | 2026-12-15 | 프로젝트 안내 문서를 현재 코드에 맞게 고쳐 CLAUDE.md로 저장해 주세요 | CLAUDE.md, AGENTS.md | 코드와 대조해 solar.py 용도·error_text 위치·테스트 확인 기준을 바로잡은 CLAUDE.md를 추가하고, AGENTS.md의 Solar 호출·commit 메시지 규칙을 같은 내용으로 통일 |
+| 2026-12-15 | 미세먼지 등급을 요약 데이터와 카드에 추가해 주세요 | core.py, pages/place_detail.py, CLAUDE.md, test_log.md | 서울시 API의 미세먼지·초미세먼지 등급을 요약 데이터에 넣고 카드에 등급과 단위 붙인 수치를 표시, test_app.py 실행 기록 |
+| 2026-12-15 | 차트의 use_container_width 경고와 혼잡도·기온 카드 표시를 함께 고쳐 주세요 | pages/place_detail.py, CLAUDE.md, test_log.md | 차트 옵션을 width="stretch"로 바꾸고 카드 화살표를 없앴으며 체감 온도가 없으면 문구를 숨김, test_app.py 실행 기록 |

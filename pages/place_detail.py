@@ -99,20 +99,29 @@ if saved_result := st.session_state.get("feature_1_result"):
             display_value(summary.get("혼잡도 단계")),
             delta=f"1시간 뒤 예측 혼잡도: {one_hour_forecast}",
             delta_color="off",
+            delta_arrow="off",
             border=False,
         )
     with metric_cols[1].container(border=True, key="glass-metric-temperature"):
         st.metric(
             "🌡️ 기온",
             display_value(summary.get("기온"), " ℃"),
-            delta=f"체감 온도 {display_value(summary.get('체감 온도'), ' ℃')}",
+            delta=f"체감 온도 {summary['체감 온도']} ℃" if "체감 온도" in summary else None,
             delta_color="off",
+            delta_arrow="off",
             border=False,
         )
     with metric_cols[2].container(border=True, key="glass-metric-visit-time"):
         st.metric("🕒 추천 방문 시간", display_value(summary.get("추천 방문 시간")), border=False)
     with metric_cols[3].container(border=True, key="glass-metric-air-quality"):
-        st.metric("🌫️ 미세먼지", display_value(summary.get("미세먼지")), border=False)
+        st.metric(
+            "🌫️ 미세먼지",
+            display_value(summary.get("미세먼지 등급")),
+            delta=f"{summary['미세먼지']} ㎍/㎥" if "미세먼지" in summary else None,
+            delta_color="off",
+            delta_arrow="off",
+            border=False,
+        )
 
     chart_col, ai_col = st.columns([2, 1])
     with chart_col.container(border=True, key="glass-chart-forecast"):
@@ -172,7 +181,7 @@ if saved_result := st.session_state.get("feature_1_result"):
                         },
                     ],
                 },
-                use_container_width=True,
+                width="stretch",
             )
         else:
             st.info("시간대별 혼잡 예측 정보가 없습니다.")

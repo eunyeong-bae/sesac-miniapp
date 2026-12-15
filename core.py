@@ -19,7 +19,7 @@ SYSTEM_PROMPT = """
 
 [배경]
 사용자는 가고 싶은 서울의 장소 한 곳을 골랐고, 지금 가도 괜찮은지 빠르게 알고 싶어 합니다.
-제공되는 데이터는 해당 장소의 혼잡도, 날씨, 미세먼지, 혼잡도 예측을 요약한 것이며, 추천 방문 시간이 함께 제공될 수 있습니다.
+제공되는 데이터는 해당 장소의 혼잡도, 날씨, 미세먼지 수치와 등급, 혼잡도 예측을 요약한 것이며, 추천 방문 시간이 함께 제공될 수 있습니다.
 
 [할 일]
 - 제공된 요약 데이터만 근거로 판단합니다.
@@ -130,7 +130,9 @@ def summarize_citydata(place_name, citydata):
         ("강수 형태", weather, "PRECPT_TYPE"),
         ("강수 안내", weather, "PCP_MSG"),
         ("초미세먼지", weather, "PM25"),
+        ("초미세먼지 등급", weather, "PM25_INDEX"),
         ("미세먼지", weather, "PM10"),
+        ("미세먼지 등급", weather, "PM10_INDEX"),
         ("날씨 정보 기준 시각", weather, "WEATHER_TIME"),
         ("날씨 예보 하늘 상태", weather_forecast, "SKY_STTS"),
     ]
