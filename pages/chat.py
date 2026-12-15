@@ -2,6 +2,7 @@
 import streamlit as st
 
 from core import (
+    CHAT_MISSING_INFO_MESSAGE,
     CHAT_OUT_OF_SCOPE_MESSAGE,
     feature_1,
     feature_2,
@@ -80,6 +81,8 @@ def answer_task(task, places):
     route = task["route"]
     if route["action"] == "out_of_scope":
         return reply(CHAT_OUT_OF_SCOPE_MESSAGE)
+    if route["action"] == "missing_info":
+        return reply(f"{route['topic']} {CHAT_MISSING_INFO_MESSAGE}".strip())
     if route["action"] == "reply":
         return reply(route["text"])
 

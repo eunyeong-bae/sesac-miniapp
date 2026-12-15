@@ -26,7 +26,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - 기능 2 `feature_2`: 후보 비교. `rank_places`로 순위를 Python이 계산하고,
     `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
     반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
-  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `ComparePlaces`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
+  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `ComparePlaces`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
     `find_places`가 이름을 121곳 목록과 맞춘다. 실제 판정은 `feature_1`, `feature_2`가 한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
@@ -41,7 +41,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
 - `test_app.py`: 기능 함수를 직접 호출하고 Solar를 판사로 써서 requirements.md 테스트 입력 1, 2, 4를 판정,
-  결과를 test_log.md 끝에 추가한다. rank_places·find_places 단위 테스트와 챗봇 질문 분류 5개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  결과를 test_log.md 끝에 추가한다. rank_places·find_places 단위 테스트와 챗봇 질문 분류 8개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `requirements.md`: 기획, 체크리스트 10개, 테스트 입력 4개
 - `solar.py`: `chat` 함수. 앱은 STEP 2부터 쓰지 않지만(ChatUpstage로 대체) `test_app.py`의 Solar 판정이 쓰므로 지우지 않는다
 - `reference/`: 디자인 레퍼런스 이미지. .gitignore 대상, 커밋하지 않음
@@ -67,8 +67,15 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `LIVE_PPLTN_STTS[0]`: 혼잡도, `FCST_PPLTN`(FCST_TIME, FCST_CONGEST_LVL, FCST_PPLTN_MIN/MAX). 값이 문자열이라 int 변환 필요
 - `WEATHER_STTS`는 리스트, `[0]`: TEMP, PRECPT_TYPE, PCP_MSG, PM10, PM10_INDEX, PM25, PM25_INDEX, FCST24HOURS.
   미세먼지 등급은 `*_INDEX` 값("좋음" 등)을 그대로 쓴다
-- 아직 안 쓰는 필드: LIVE_CMRCL_STTS, ROAD_TRAFFIC_STTS, PRK_STTS, SUB_STTS, BUS_STN_STTS,
-  ACDNT_CNTRL_STTS, SBIKE_STTS, EVENT_STTS, LIVE_DST_MESSAGE
+- 체감 온도(`SENSIBLE_TEMP`)는 121곳 모두 응답에 없다. `MAX_TEMP`는 현재 기온보다 낮게 오는 경우가 많아 화면에 쓰지 않는다
+- 아직 안 쓰는 필드와 값이 있던 장소 수(2026-12-15 15시대, 121곳 조회)
+  - `FCST24HOURS` 120곳: 시간별 TEMP, PRECPT_TYPE, RAIN_CHANCE, SKY_STTS (지금은 첫 시간의 SKY_STTS만 사용)
+  - `ROAD_TRAFFIC_STTS.AVG_ROAD_DATA` 121곳: 원활/서행/정체, 평균 속도
+  - `SUB_STTS` 96곳: 역, 도착 정보, 엘리베이터. `BUS_STN_STTS` 115곳: 정류장 이름만 있고 도착 정보는 없음
+  - `PRK_STTS` 113곳: 요금, 주소. 실시간 주차 대수(`CUR_PRK_YN`=Y)는 41곳, 주차장 1,836개 중 97개뿐
+  - `SBIKE_STTS` 106곳: 대여소별 자전거 수. `CHARGER_STTS` 106곳: 전기차 충전소
+  - `EVENT_STTS` 29곳: 행사 이름, 기간, 장소, 링크. `LIVE_CMRCL_STTS` 82곳: 상권 혼잡, 업종별 결제
+  - `ACDNT_CNTRL_STTS` 6곳, `LIVE_DST_MESSAGE` 14곳: 사고·통제, 재난문자. 평소에는 비어 있는 것이 정상
 
 ## Streamlit / CSS 함정 (이미 겪은 것)
 - 배경은 `[data-testid="stApp"]`에 background 속성만 준다. position, height, display를 건드리면

@@ -121,6 +121,18 @@ CHAT_CASES = [
         "places": ["경복궁", "북촌"],
     },
     {"name": "장소 없는 질문", "text": "오늘 어디 가면 좋을까?", "action": "reply"},
+    {
+        "name": "이어지는 조언 질문",
+        "before": [
+            {"role": "user", "text": "지금 경복궁 가도 괜찮아?"},
+            {"role": "assistant", "text": "지금 경복궁은 나들이 가기 좋은 편이에요."},
+        ],
+        "known": [{"장소명": "경복궁", "혼잡도 단계": "보통", "기온": "8.6", "강수 형태": "없음", "미세먼지 등급": "좋음"}],
+        "text": "뭐 입고 가면 좋아?",
+        "action": "reply",
+    },
+    {"name": "날씨만 묻는 질문", "text": "서울 지금 비 와?", "action": "reply"},
+    {"name": "데이터에 없는 정보", "text": "경복궁 입장료 얼마야?", "action": "missing_info"},
     {"name": "주제와 다른 질문", "text": "오늘 오를 주식 추천해 줘", "action": "out_of_scope"},
 ]
 
@@ -129,7 +141,7 @@ def run_chat_case(case):
     """챗봇 질문이 알맞은 기능과 장소로 연결되는지 코드로 판정합니다."""
     history = case.get("before", []) + [{"role": "user", "text": case["text"]}]
     try:
-        route = core.route_question(history)
+        route = core.route_question(history, case.get("known", []))
     except Exception as exception:
         return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
     matched = route["action"] == case["action"] and set(route.get("places", [])) == set(case.get("places", []))

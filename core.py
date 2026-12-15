@@ -60,15 +60,17 @@ CHAT_SYSTEM_PROMPT = """[역할]
 [할 일]
 - 장소 한 곳의 상황이나 방문 시간을 물으면 CheckPlace를 씁니다.
 - 장소 두 곳 이상을 견주면 ComparePlaces를 씁니다. 앞 대화에 나온 장소를 가리키면 그 장소도 넣습니다.
-- 서울 나들이와 관계없는 질문이면 OutOfScope를 씁니다.
-- 이미 조회한 데이터만으로 답할 수 있는 이어지는 질문이면 도구 없이 그 데이터만 근거로 답합니다.
-- 장소를 말하지 않았으면 도구 없이 가고 싶은 장소를 되묻습니다.
+- 입장료, 운영 시간, 주차, 교통편, 맛집, 행사, 역사, 내일 이후의 날씨나 혼잡도를 물으면 장소를 말했더라도 MissingInfo를 씁니다. 지금의 날씨, 미세먼지, 혼잡도에는 쓰지 않습니다.
+- 나들이와 전혀 관계없는 질문(주식, 코딩 등)이나 서울 밖 장소를 물을 때만 OutOfScope를 씁니다.
+- 이미 조회한 장소에 대해 옷차림, 우산, 마스크, 아이 동반처럼 날씨나 혼잡도로 조언할 수 있는 질문을 하면 도구 없이 그 데이터만 근거로 답합니다.
+- "서울 지금 비 와?"처럼 장소를 말하지 않고 날씨, 미세먼지, 혼잡도, 추천을 물으면 도구 없이 어느 장소인지 되묻습니다.
 
 [출력 형식]
 - 도구 없이 답할 때는 한국어 한두 문장으로 씁니다."""
 
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 어려워요. 가고 싶은 서울 장소를 알려 주시면 지금 가기 좋은지 확인해 드릴게요."
+CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 날씨, 미세먼지, 추천 방문 시간을 알려 드릴 수 있어요."
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황을 확인해 드릴게요."
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 CHAT_HISTORY_LIMIT = 8  # 질문을 분류할 때 함께 보내는 최근 메시지 수
@@ -111,7 +113,13 @@ class ComparePlaces(BaseModel):
 
 
 class OutOfScope(BaseModel):
-    """서울 나들이와 관계없는 질문일 때 씁니다."""
+    """나들이와 전혀 관계없는 질문이거나 서울 밖 장소를 물을 때 씁니다."""
+
+
+class MissingInfo(BaseModel):
+    """입장료, 운영 시간, 주차, 교통편, 맛집, 행사, 역사, 내일 이후의 상황을 물을 때 씁니다. 옷차림, 마스크, 아이 동반 조언에는 쓰지 않습니다."""
+
+    topic: str = Field(description="사용자가 물은 정보를 짧은 명사로 씁니다. 예: 입장료, 주차, 지하철, 행사")
 
 
 def load_places():
@@ -394,7 +402,7 @@ def route_question(history, known_summaries=()):
     """대화를 보고 할 일을 고릅니다. 장소 상황은 답하지 않고 어떤 기능을 쓸지만 정합니다.
 
     history는 {"role": "user" 또는 "assistant", "text": 글} 목록입니다.
-    action은 check, compare, out_of_scope, reply 중 하나입니다.
+    action은 check, compare, missing_info, out_of_scope, reply 중 하나입니다.
     """
     system = CHAT_SYSTEM_PROMPT
     if known_summaries:
@@ -410,7 +418,7 @@ def route_question(history, known_summaries=()):
         max_tokens=MAX_TOKENS,
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
-    response = model.bind_tools([CheckPlace, ComparePlaces, OutOfScope]).invoke(messages)
+    response = model.bind_tools([CheckPlace, ComparePlaces, MissingInfo, OutOfScope]).invoke(messages)
 
     names = []
     condition = ""
@@ -426,6 +434,9 @@ def route_question(history, known_summaries=()):
     if names:
         action = "check" if len(names) == 1 else "compare"
         return {"action": action, "places": names, "condition": condition or DEFAULT_CONDITION}
+    for call in response.tool_calls:
+        if call["name"] == "MissingInfo":
+            return {"action": "missing_info", "topic": MissingInfo(**call["args"]).topic.strip()}
     if any(call["name"] == "OutOfScope" for call in response.tool_calls):
         return {"action": "out_of_scope"}
     return {"action": "reply", "text": str(response.content).strip() or CHAT_ASK_PLACE_MESSAGE}
