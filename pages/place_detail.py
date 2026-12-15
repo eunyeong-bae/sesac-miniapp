@@ -151,8 +151,9 @@ if saved_result := st.session_state.get("feature_1_result"):
         with st.expander("근거 데이터 보기"):
             st.json(summary)
 
-    st.markdown("### 🧭 가는 방법")
-    render_access_cards(saved_result["access"])
+    # 카드가 네 개라 화면이 길어지므로 접어 두고, 누르면 펼쳐지게 합니다.
+    with st.container(key="glass-route").expander("**🧭 가는 방법** · 도로, 지하철, 주차, 따릉이"):
+        render_access_cards(saved_result["access"])
 
     future_cols = st.container(key="row-upcoming").columns(2)
     for column, title, icon, card_id in zip(

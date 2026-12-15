@@ -216,4 +216,5 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-15 | 챗봇 거절 문구를 고치고 서울시 API에서 활용할 수 있는 값을 정리해 주세요 | core.py, pages/chat.py, test_app.py, test_log.md, CLAUDE.md | 나들이와 관계있지만 데이터에 없는 질문은 확인할 수 없다고 안내하도록 분리하고 테스트 3개 추가, 121곳 조회 결과로 API 필드 메모 갱신 |
 | 2026-12-15 | 도로 상황, 지하철, 주차 요금, 따릉이 정보를 추가해 주세요 | core.py, pages/chat.py, pages/common.py, pages/place_detail.py, styles.py, test_app.py, test_log.md, CLAUDE.md | 챗봇이 가는 방법 질문에 답하고 "한 곳 자세히 보기"의 가는 방법 카드를 실제 정보로 채움, 장소 없이 물으면 되묻기, 테스트 4개 추가 |
 | 2026-12-15 | 후보 비교에서 교통 조건을 넣으면 교통 데이터도 순위에 반영해 주세요 | core.py, pages/common.py, pages/chat.py, test_app.py, test_log.md, CLAUDE.md | 조건의 종류를 Solar가 고르고 도로 상황·지하철역을 순위 계산에 추가, 카드에 순위 기준과 교통 값 표시, 테스트 7개 추가 |
+| 2026-12-15 | "한 곳 자세히 보기"의 가는 방법을 누르면 펼쳐지게 해 주세요 | pages/place_detail.py, styles.py | 가는 방법 카드 4개를 펼침 메뉴로 접어 두고 다른 카드와 같은 모양으로 맞춤 |
 | 2026-12-15 | 후보 비교에서 지하철역 이름을 나열하지 않게 해 주세요 | core.py, pages/common.py, test_app.py, test_log.md, CLAUDE.md | 비교 카드와 Solar 설명에서 역 이름을 빼고 역 정보가 없는 곳만 표시, 챗봇이 장소 없는 주차 질문을 없는 정보로 답하던 문제 수정 |

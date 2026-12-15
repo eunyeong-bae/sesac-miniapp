@@ -71,6 +71,10 @@ def inject_styles():
             color: var(--color-primary);
         }
         [class*="st-key-glass-compare-place-"] { padding: 1rem 1.25rem; }
+        /* 펼침 메뉴를 다른 카드처럼 보이게 하고, 누르는 줄을 제목 크기로 키웁니다. */
+        .st-key-glass-route details { border: none; background: transparent; }
+        .st-key-glass-route summary { padding: 1rem 1.25rem; }
+        .st-key-glass-route summary p { font-size: 1.1rem; }
         [data-testid="stSidebar"] {
             background-color: var(--glass-bg);
             -webkit-backdrop-filter: blur(16px) saturate(145%);
