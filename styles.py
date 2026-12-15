@@ -139,9 +139,11 @@ def inject_styles():
         }
         @container (max-width: 600px) {
             .st-key-row-title [data-testid="stHorizontalBlock"],
-            .st-key-row-upcoming [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+            .st-key-row-upcoming [data-testid="stHorizontalBlock"],
+            [class*="st-key-row-access"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
             .st-key-row-title [data-testid="stColumn"],
-            .st-key-row-upcoming [data-testid="stColumn"] {
+            .st-key-row-upcoming [data-testid="stColumn"],
+            [class*="st-key-row-access"] [data-testid="stColumn"] {
                 flex: 1 1 100% !important;
                 min-width: 100% !important;
             }

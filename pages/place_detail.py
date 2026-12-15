@@ -2,7 +2,7 @@
 import streamlit as st
 
 from core import feature_1, load_places
-from pages.common import display_value, render_metric_cards, run_feature, weather_theme
+from pages.common import display_value, render_access_cards, render_metric_cards, run_feature, weather_theme
 from styles import (
     apply_weather_background,
     render_source_badge,
@@ -44,6 +44,7 @@ if feature_1_submitted:
                 "answer": result[0],
                 "summary": result[1],
                 "forecasts": result[2],
+                "access": result[3],
             }
 
 if notice := st.session_state.get("feature_1_notice"):
@@ -150,12 +151,15 @@ if saved_result := st.session_state.get("feature_1_result"):
         with st.expander("근거 데이터 보기"):
             st.json(summary)
 
-    future_cols = st.container(key="row-upcoming").columns(3)
+    st.markdown("### 🧭 가는 방법")
+    render_access_cards(saved_result["access"])
+
+    future_cols = st.container(key="row-upcoming").columns(2)
     for column, title, icon, card_id in zip(
         future_cols,
-        ("가는 방법", "현장 알림", "오늘의 행사"),
-        ("🧭", "📣", "🎟️"),
-        ("route", "alerts", "events"),
+        ("현장 알림", "오늘의 행사"),
+        ("📣", "🎟️"),
+        ("alerts", "events"),
     ):
         with column.container(border=True, key=f"glass-upcoming-{card_id}"):
             st.markdown(f"### {icon} {title}")

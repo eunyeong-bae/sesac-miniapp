@@ -8,7 +8,7 @@ import streamlit as st
 from langchain_core.exceptions import LangChainException
 from openai import APIError
 
-from core import KEY_HELP, SeoulAPIError
+from core import ACCESS_TOPICS, KEY_HELP, SeoulAPIError, has_access_info
 
 def weather_theme(summary):
     """강수 형태와 예보 하늘 상태로 배너 테마를 정합니다."""
@@ -117,6 +117,62 @@ def render_metric_cards(summary, forecasts, key=""):
             delta_arrow="off",
             border=False,
         )
+
+
+def _render_road(road):
+    st.markdown(f"**{road['상태']}** · {road['평균 속도']}")
+    st.caption(road["안내"])
+
+
+def _render_subway(stations):
+    for station in stations[:3]:
+        st.markdown(f"**{station['역']}** · {station['호선']}")
+        details = station["도착 예정"] + (
+            [f"엘리베이터 {station['엘리베이터']}"] if "엘리베이터" in station else []
+        )
+        if details:
+            st.caption("  \n".join(details))
+    if len(stations) > 3:
+        others = dict.fromkeys(f"{station['역']}({station['호선']})" for station in stations[3:])
+        st.caption("그 밖에 " + ", ".join(others))
+
+
+def _render_parking(parking):
+    for lot in parking["목록"]:
+        st.markdown(f"**{lot['이름']}**")
+        size = f" · 전체 {lot['전체 면수']}면" if lot["전체 면수"] else ""
+        st.caption(f"{lot['요금']}  \n{lot['주소']}{size}")
+    rest = parking["주차장 수"] - len(parking["목록"])
+    st.caption((f"그 밖에 {rest}곳 · " if rest else "") + "빈자리는 확인할 수 없어요.")
+
+
+def _render_bikes(bikes):
+    for spot in bikes["목록"]:
+        st.markdown(f"**{spot['자전거']}대** · {spot['이름']}")
+    st.caption(f"대여소 {bikes['대여소 수']}곳에 모두 {bikes['자전거 합계']}대")
+
+
+def render_access_cards(access, key=""):
+    """access에 들어 있는 항목(도로, 지하철, 주차, 따릉이)만 카드로 그립니다."""
+    cards = {
+        "도로": ("🚗 도로 상황", "road", _render_road),
+        "지하철": ("🚇 지하철", "subway", _render_subway),
+        "주차": ("🅿️ 주차장", "parking", _render_parking),
+        "따릉이": ("🚲 따릉이", "bike", _render_bikes),
+    }
+    topics = [topic for topic in ACCESS_TOPICS if topic in access]
+    # 카드 안 글이 길어 넓은 화면에서도 한 줄에 두 개까지만 놓습니다.
+    for start in range(0, len(topics), 2):
+        row = topics[start:start + 2]
+        columns = st.container(key=f"row-access{key}-{start}").columns(len(row))
+        for column, topic in zip(columns, row):
+            title, card_id, render = cards[topic]
+            with column.container(border=True, key=f"glass-access-{card_id}{key}", height="stretch"):
+                st.markdown(f"#### {title}")
+                if has_access_info(access, topic):
+                    render(access[topic])
+                else:
+                    st.caption("이 장소에는 제공되는 정보가 없어요.")
 
 
 def render_rank_cards(comparison, rank_info, summaries, key=""):

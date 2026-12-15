@@ -107,6 +107,37 @@ def test_find_places():
     assert names("") == []
 
 
+def test_summarize_access():
+    """주차 요금 문장, 중복 주차장, 빈 응답, 따릉이 합계를 확인합니다."""
+    lot = {"PRK_NM": "가", "RATES": "2000", "ADD_RATES": "300", "CPCTY": "10", "ADDRESS": "주소"}
+    access = core.summarize_access("홍대 관광특구", {
+        "ROAD_TRAFFIC_STTS": {"AVG_ROAD_DATA": {"ROAD_TRAFFIC_IDX": "서행", "ROAD_TRAFFIC_SPD": 15, "ROAD_MSG": "안내"}},
+        "PRK_STTS": [
+            {**lot, "TIME_RATES": None, "ADD_TIME_RATES": None},
+            {**lot, "TIME_RATES": "30", "ADD_TIME_RATES": "10"},
+            {"PRK_NM": "관광버스 주차구역", "RATES": "0"},
+            {"PRK_NM": "나", "PAY_YN": "N"},
+        ],
+        "SUB_STTS": [
+            {"SUB_STN_NM": "합정", "SUB_STN_LINE": "6"},
+            {"SUB_STN_NM": "홍대입구", "SUB_STN_LINE": "2"},
+        ],
+        "SBIKE_STTS": [
+            {"SBIKE_SPOT_NM": "1. 앞", "SBIKE_PARKING_CNT": "3"},
+            {"SBIKE_SPOT_NM": "2. 뒤", "SBIKE_PARKING_CNT": "5"},
+        ],
+    })
+    assert access["도로"]["상태"] == "서행"
+    assert access["주차"]["주차장 수"] == 2
+    assert [item["요금"] for item in access["주차"]["목록"]] == ["기본 30분 2,000원, 이후 10분마다 300원", "무료"]
+    assert [item["역"] for item in access["지하철"]] == ["홍대입구역", "합정역"]
+    assert access["따릉이"]["자전거 합계"] == 8
+    assert access["따릉이"]["목록"][0] == {"이름": "뒤", "자전거": 5}
+
+    empty = core.summarize_access("빈 곳", {"LIVE_CMRCL_STTS": None})
+    assert not any(core.has_access_info(empty, topic) for topic in core.ACCESS_TOPICS)
+
+
 CHAT_CASES = [
     {"name": "한 곳 질문", "text": "지금 경복궁 가도 괜찮아?", "action": "check", "places": ["경복궁"]},
     {"name": "비교 질문", "text": "홍대랑 성수 중에 어디가 덜 붐벼?", "action": "compare", "places": ["홍대", "성수"]},
@@ -132,6 +163,9 @@ CHAT_CASES = [
         "action": "reply",
     },
     {"name": "날씨만 묻는 질문", "text": "서울 지금 비 와?", "action": "reply"},
+    {"name": "주차 질문", "text": "경복궁 주차비 얼마야?", "action": "access", "places": ["경복궁"]},
+    {"name": "장소 없는 주차 질문", "text": "주차돼?", "action": "reply"},
+    {"name": "교통 질문", "text": "강남역 지금 길 막혀?", "action": "access", "places": ["강남역"]},
     {"name": "데이터에 없는 정보", "text": "경복궁 입장료 얼마야?", "action": "missing_info"},
     {"name": "주제와 다른 질문", "text": "오늘 오를 주식 추천해 줘", "action": "out_of_scope"},
 ]
@@ -193,6 +227,7 @@ def main():
     load_dotenv(".env", override=True)
     test_rank_places()
     test_find_places()
+    test_summarize_access()
     places = load_place_map()
     test_cases = [
         {

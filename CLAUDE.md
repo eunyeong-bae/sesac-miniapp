@@ -26,8 +26,10 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - 기능 2 `feature_2`: 후보 비교. `rank_places`로 순위를 Python이 계산하고,
     `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
     반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
-  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `ComparePlaces`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
+  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `CheckAccess`, `ComparePlaces`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
     `find_places`가 이름을 121곳 목록과 맞춘다. 실제 판정은 `feature_1`, `feature_2`가 한다
+  - 가는 방법: `summarize_access`가 도로, 지하철, 주차, 따릉이를 요약하고 `feature_access`가 물은 항목만 Solar로 설명한다.
+    `feature_1`의 네 번째 반환값도 같은 요약이다. 챗봇에서는 한 번에 한 곳만 안내한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
 - `pages/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
@@ -35,13 +37,13 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `pages/place_detail.py`: "한 곳 자세히 보기". 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
 - `pages/compare.py`: "후보 비교 추천". 결과는 "N위 · 장소명" glass 카드 + conclusion 강조
 - `pages/common.py`: 공통 헬퍼. `call_feature`(키 확인, spinner, 예외 처리 후 (결과, 오류 안내) 반환), `run_feature`(오류를 화면에 표시),
-  `render_metric_cards`·`render_rank_cards`(챗봇과 기존 페이지가 함께 쓰는 카드),
+  `render_metric_cards`·`render_rank_cards`·`render_access_cards`(챗봇과 기존 페이지가 함께 쓰는 카드),
   `error_text`(Solar/LangChain 예외 → 사용자 안내 문구), `weather_theme`(날씨 테마 판정)
 - `styles.py`: 모든 CSS와 공통 HTML (`inject_styles()`), 날씨 배경·비/눈 애니메이션
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
 - `test_app.py`: 기능 함수를 직접 호출하고 Solar를 판사로 써서 requirements.md 테스트 입력 1, 2, 4를 판정,
-  결과를 test_log.md 끝에 추가한다. rank_places·find_places 단위 테스트와 챗봇 질문 분류 8개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  결과를 test_log.md 끝에 추가한다. rank_places·find_places·summarize_access 단위 테스트와 챗봇 질문 분류 11개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `requirements.md`: 기획, 체크리스트 10개, 테스트 입력 4개
 - `solar.py`: `chat` 함수. 앱은 STEP 2부터 쓰지 않지만(ChatUpstage로 대체) `test_app.py`의 Solar 판정이 쓰므로 지우지 않는다
 - `reference/`: 디자인 레퍼런스 이미지. .gitignore 대상, 커밋하지 않음
@@ -68,12 +70,14 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `WEATHER_STTS`는 리스트, `[0]`: TEMP, PRECPT_TYPE, PCP_MSG, PM10, PM10_INDEX, PM25, PM25_INDEX, FCST24HOURS.
   미세먼지 등급은 `*_INDEX` 값("좋음" 등)을 그대로 쓴다
 - 체감 온도(`SENSIBLE_TEMP`)는 121곳 모두 응답에 없다. `MAX_TEMP`는 현재 기온보다 낮게 오는 경우가 많아 화면에 쓰지 않는다
+- 가는 방법에 쓰는 필드: `ROAD_TRAFFIC_STTS.AVG_ROAD_DATA` 121곳, `PRK_STTS` 113곳, `SBIKE_STTS` 106곳, `SUB_STTS` 96곳.
+  값이 없는 것은 시설이 없다는 뜻이 아니라 제공 정보가 없다는 뜻이다(경복궁은 따릉이 정보가 비어 있다)
+- 주차장은 같은 곳이 두 번 오기도 해서 이름으로 합친다. `CUR_PRK_CNT`는 빈자리 안내에 쓰지 않는다. citydata 설명은
+  "주차 가능 면수"인데, 값이 같은 시영주차장 API(`GetParkingInfo`)의 필드는 "현재 주차 차량수"라서 뜻이 엇갈린다.
+  실시간 값(`CUR_PRK_YN`=Y)도 41곳, 주차장 1,836개 중 97개뿐이다
 - 아직 안 쓰는 필드와 값이 있던 장소 수(2026-12-15 15시대, 121곳 조회)
   - `FCST24HOURS` 120곳: 시간별 TEMP, PRECPT_TYPE, RAIN_CHANCE, SKY_STTS (지금은 첫 시간의 SKY_STTS만 사용)
-  - `ROAD_TRAFFIC_STTS.AVG_ROAD_DATA` 121곳: 원활/서행/정체, 평균 속도
-  - `SUB_STTS` 96곳: 역, 도착 정보, 엘리베이터. `BUS_STN_STTS` 115곳: 정류장 이름만 있고 도착 정보는 없음
-  - `PRK_STTS` 113곳: 요금, 주소. 실시간 주차 대수(`CUR_PRK_YN`=Y)는 41곳, 주차장 1,836개 중 97개뿐
-  - `SBIKE_STTS` 106곳: 대여소별 자전거 수. `CHARGER_STTS` 106곳: 전기차 충전소
+  - `BUS_STN_STTS` 115곳: 정류장 이름만 있고 도착 정보는 없음. `CHARGER_STTS` 106곳: 전기차 충전소
   - `EVENT_STTS` 29곳: 행사 이름, 기간, 장소, 링크. `LIVE_CMRCL_STTS` 82곳: 상권 혼잡, 업종별 결제
   - `ACDNT_CNTRL_STTS` 6곳, `LIVE_DST_MESSAGE` 14곳: 사고·통제, 재난문자. 평소에는 비어 있는 것이 정상
 
@@ -102,7 +106,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - PAGE_STATE_KEYS 목록 관리 → 키에 페이지 접두사를 붙이고 접두사로 일괄 초기화
 - 결과 제목 `anchor=False`
 - 챗봇: 장소 없이 묻는 추천("어디 가면 좋을까?")은 되묻기만 함 → 고궁·한강공원 같은 묶음별 추천
-- 로드맵: 최적 타이밍(인구 예측 + 날씨 예보 결합) → 이동 수단·안전 알림
+- 로드맵: 최적 타이밍(인구 예측 + 날씨 예보 결합) → 안전 알림·오늘의 행사
 
 ## 작업 규칙
 - 답변은 한국어. 기술 용어는 영어 그대로.

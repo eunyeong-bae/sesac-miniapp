@@ -6,17 +6,19 @@ from core import (
     CHAT_OUT_OF_SCOPE_MESSAGE,
     feature_1,
     feature_2,
+    feature_access,
     find_places,
     load_places,
     route_question,
 )
-from pages.common import call_feature, render_metric_cards, render_rank_cards
+from pages.common import call_feature, render_access_cards, render_metric_cards, render_rank_cards
 from styles import render_source_badge
 
 EXAMPLE_QUESTIONS = (
     "지금 경복궁 가도 괜찮아?",
     "서울숲이랑 북촌 중 어디가 덜 붐벼?",
     "여의도한강공원은 몇 시에 가면 좋아?",
+    "경복궁에 차 가져가도 돼?",
 )
 MAX_COMPARE = 3
 
@@ -44,8 +46,16 @@ def answer_check(place, question):
     result, error = call_feature(feature_1, place["code"], place["name"], question)
     if error:
         return reply(error, is_error=True)
-    answer, summary, forecasts = result
+    answer, summary, forecasts, *_ = result
     return reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
+
+
+def answer_access(place, topics, question):
+    result, error = call_feature(feature_access, place["code"], place["name"], topics, question)
+    if error:
+        return reply(error, is_error=True)
+    answer, access = result
+    return reply(answer, kind="access", place_name=place["name"], access=access)
 
 
 def answer_compare(selected, condition):
@@ -104,6 +114,10 @@ def answer_task(task, places):
         if matches[0] not in selected:
             selected.append(matches[0])
 
+    if route["action"] == "access":
+        if len(selected) > 1:
+            return reply("가는 방법은 한 번에 한 곳씩 확인할 수 있어요. 어느 장소부터 볼까요?")
+        return answer_access(selected[0], route["topics"], task["question"])
     if len(selected) == 1:
         return answer_check(selected[0], task["question"])
     if len(selected) > MAX_COMPARE:
@@ -124,6 +138,10 @@ def render_message(index, message, is_last):
             render_metric_cards(message["summaries"][0], message["forecasts"], key=f"-chat-{index}")
             with st.expander("근거 데이터 보기"):
                 st.json(message["summaries"][0])
+        elif message.get("kind") == "access":
+            render_access_cards(message["access"], key=f"-chat-{index}")
+            with st.expander("근거 데이터 보기"):
+                st.json(message["access"])
         elif message.get("kind") == "compare":
             if message["failures"]:
                 st.warning(f"데이터를 불러오지 못한 장소: {', '.join(message['failures'])}")
@@ -143,7 +161,7 @@ def render_message(index, message, is_last):
 
 
 st.title("서울, 지금 어디로 갈까요?", anchor=False)
-st.write("가고 싶은 장소를 편하게 물어보세요. 실시간 혼잡도와 날씨를 확인해 답해 드려요.")
+st.write("가고 싶은 장소를 편하게 물어보세요. 실시간 혼잡도, 날씨, 가는 방법을 확인해 답해 드려요.")
 
 try:
     all_places = load_places()

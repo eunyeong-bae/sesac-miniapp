@@ -4,6 +4,7 @@ import os
 import re
 from datetime import datetime, time
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -50,29 +51,49 @@ COMPARISON_SYSTEM_PROMPT = """[역할]
 
 응답 스키마의 필드 설명과 장소 순위를 따라 구조화된 결과를 작성합니다."""
 
+ACCESS_SYSTEM_PROMPT = """[역할]
+당신은 서울 나들이 장소까지 가는 방법을 안내하는 도우미입니다.
+
+[배경]
+제공되는 데이터는 장소 주변의 도로 상황, 지하철, 주차장, 따릉이를 조회 시점 기준으로 요약한 것입니다.
+주차장은 위치, 요금, 전체 면수만 있고 지금 빈자리가 있는지는 알 수 없습니다.
+"정보 없음"은 서울시가 그 장소에 제공하는 정보가 없다는 뜻이며, 시설이 없다는 뜻이 아닙니다.
+
+[할 일]
+- 사용자 질문에 먼저 답하고, 제공된 데이터만 근거로 설명합니다.
+- 주차장을 안내할 때는 빈자리는 확인할 수 없다고 덧붙입니다.
+- 주차 요금은 제공된 기준 그대로 말하고, 총액을 계산하지 않습니다.
+- 소요 시간이나 거리, 출구 번호처럼 데이터에 없는 내용은 만들지 않습니다.
+
+[출력 형식]
+- 제목과 목록 없이 한국어 두세 문장으로 씁니다."""
+
 CHAT_SYSTEM_PROMPT = """[역할]
 당신은 서울 나들이를 준비하는 사람의 질문을 듣고, 알맞은 도구를 고르는 도우미입니다.
 
 [배경]
-도구는 서울 주요 장소의 실시간 혼잡도, 날씨, 미세먼지, 오늘의 혼잡 예측을 조회합니다.
+도구는 서울 주요 장소의 실시간 혼잡도, 날씨, 미세먼지, 오늘의 혼잡 예측과 도로 상황, 지하철, 주차장, 따릉이를 조회합니다.
 당신은 도구 없이는 장소의 현재 상황을 알 수 없습니다. 이미 조회한 데이터가 있으면 아래에 함께 제공됩니다.
 
 [할 일]
 - 장소 한 곳의 상황이나 방문 시간을 물으면 CheckPlace를 씁니다.
+- 가는 방법, 차가 막히는지, 주차와 주차 요금, 지하철, 따릉이를 물으면 CheckAccess를 씁니다. 장소를 말하지 않았으면 앞 대화의 장소를 씁니다. 두 곳의 주차나 교통을 견주면 ComparePlaces 대신 CheckAccess를 장소마다 씁니다.
 - 장소 두 곳 이상을 견주면 ComparePlaces를 씁니다. 앞 대화에 나온 장소를 가리키면 그 장소도 넣습니다.
-- 입장료, 운영 시간, 주차, 교통편, 맛집, 행사, 역사, 내일 이후의 날씨나 혼잡도를 물으면 장소를 말했더라도 MissingInfo를 씁니다. 지금의 날씨, 미세먼지, 혼잡도에는 쓰지 않습니다.
+- 입장료, 운영 시간, 버스 도착 시간, 맛집, 행사, 역사, 내일 이후의 날씨나 혼잡도를 물으면 장소를 말했더라도 MissingInfo를 씁니다. 지금의 날씨, 미세먼지, 혼잡도에는 쓰지 않습니다.
 - 나들이와 전혀 관계없는 질문(주식, 코딩 등)이나 서울 밖 장소를 물을 때만 OutOfScope를 씁니다.
 - 이미 조회한 장소에 대해 옷차림, 우산, 마스크, 아이 동반처럼 날씨나 혼잡도로 조언할 수 있는 질문을 하면 도구 없이 그 데이터만 근거로 답합니다.
-- "서울 지금 비 와?"처럼 장소를 말하지 않고 날씨, 미세먼지, 혼잡도, 추천을 물으면 도구 없이 어느 장소인지 되묻습니다.
+- "서울 지금 비 와?"처럼 장소를 말하지 않고 날씨, 미세먼지, 혼잡도, 추천, 주차, 지하철, 따릉이를 물으면 도구 없이 어느 장소인지 되묻습니다.
 
 [출력 형식]
 - 도구 없이 답할 때는 한국어 한두 문장으로 씁니다."""
 
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 어려워요. 가고 싶은 서울 장소를 알려 주시면 지금 가기 좋은지 확인해 드릴게요."
-CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 날씨, 미세먼지, 추천 방문 시간을 알려 드릴 수 있어요."
-CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황을 확인해 드릴게요."
+CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 날씨, 미세먼지, 추천 방문 시간과 가는 방법(도로, 지하철, 주차, 따릉이)을 알려 드릴 수 있어요."
+CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
+ACCESS_TOPICS = ("도로", "지하철", "주차", "따릉이")
+ACCESS_LIST_LIMIT = 3  # 주차장과 따릉이 대여소를 장소마다 보여 줄 최대 개수
 CHAT_HISTORY_LIMIT = 8  # 질문을 분류할 때 함께 보내는 최근 메시지 수
 MODEL = "solar-mini-4-5"
 TEMPERATURE = 0.3  # 낮을수록 같은 입력에 비슷한 답이 나옵니다
@@ -105,8 +126,18 @@ class CheckPlace(BaseModel):
     place: str = Field(description="사용자가 말한 장소 이름을 그대로 씁니다. 예: 홍대")
 
 
+class CheckAccess(BaseModel):
+    """장소까지 가는 방법을 확인합니다. 도로 상황, 지하철, 주차장과 주차 요금, 따릉이 질문에 씁니다."""
+
+    place: str = Field(description="장소 이름입니다. 사용자가 말한 이름을 그대로 씁니다.")
+    topics: list[Literal["도로", "지하철", "주차", "따릉이"]] = Field(
+        default_factory=list,
+        description="사용자가 물은 항목만 고릅니다. 차로 가는 질문이면 도로와 주차를 고르고, 가는 방법 전체를 물으면 비웁니다.",
+    )
+
+
 class ComparePlaces(BaseModel):
-    """서울 장소 두 곳 이상을 실시간 데이터로 비교합니다."""
+    """서울 장소 두 곳 이상의 혼잡도와 날씨를 비교합니다. 주차나 교통 비교에는 쓰지 않습니다."""
 
     places: list[str] = Field(description="비교할 장소 이름 목록입니다. 사용자가 말한 이름을 그대로 씁니다.")
     condition: str = Field(default="", description="사용자가 말한 나들이 조건입니다. 없으면 비웁니다.")
@@ -117,9 +148,9 @@ class OutOfScope(BaseModel):
 
 
 class MissingInfo(BaseModel):
-    """입장료, 운영 시간, 주차, 교통편, 맛집, 행사, 역사, 내일 이후의 상황을 물을 때 씁니다. 옷차림, 마스크, 아이 동반 조언에는 쓰지 않습니다."""
+    """입장료, 운영 시간, 버스 도착 시간, 맛집, 행사, 역사, 내일 이후의 상황을 물을 때 씁니다. 옷차림, 마스크, 아이 동반 조언에는 쓰지 않습니다."""
 
-    topic: str = Field(description="사용자가 물은 정보를 짧은 명사로 씁니다. 예: 입장료, 주차, 지하철, 행사")
+    topic: str = Field(description="사용자가 물은 정보를 짧은 명사로 씁니다. 예: 입장료, 운영 시간, 맛집, 행사")
 
 
 def load_places():
@@ -309,6 +340,144 @@ def summarize_forecasts(citydata):
     return forecasts, {"추천 방문 시간": forecast_time.strftime("%H:%M"), "추천 시간 예측 혼잡도": congestion}
 
 
+def _to_int(value):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _parking_fee(lot):
+    """주차 요금을 "기본 30분 2,000원, 이후 10분마다 300원" 모양으로 바꿉니다."""
+    if lot.get("PAY_YN") == "N":
+        return "무료"
+    base, base_time = _to_int(lot.get("RATES")), _to_int(lot.get("TIME_RATES"))
+    if not base:
+        return "요금 정보 없음"
+    fee = f"기본 {base_time}분 {base:,}원" if base_time else f"기본 {base:,}원"
+    extra, extra_time = _to_int(lot.get("ADD_RATES")), _to_int(lot.get("ADD_TIME_RATES"))
+    if extra and extra_time:
+        fee += f", 이후 {extra_time}분마다 {extra:,}원"
+    return fee
+
+
+def _summarize_parking(lots):
+    merged = {}
+    for lot in lots:
+        name = str(lot.get("PRK_NM") or "").strip()
+        if not name or "버스" in name:  # 관광버스 전용 구역은 나들이객이 쓸 수 없습니다.
+            continue
+        # 같은 주차장이 두 번 오면 요금 단위 시간이 있는 쪽을 씁니다.
+        if name not in merged or (not _to_int(merged[name].get("TIME_RATES")) and _to_int(lot.get("TIME_RATES"))):
+            merged[name] = lot
+    ordered = sorted(merged.values(), key=lambda lot: (not _to_int(lot.get("RATES")), -(_to_int(lot.get("CPCTY")) or 0)))
+    # CUR_PRK_CNT는 공식 설명이 "주차 가능 면수"와 "주차 차량 수"로 엇갈려 빈자리 안내에 쓰지 않습니다.
+    return {
+        "주차장 수": len(ordered),
+        "목록": [
+            {
+                "이름": str(lot["PRK_NM"]).strip(),
+                "주소": str(lot.get("ROAD_ADDR") or lot.get("ADDRESS") or "").strip(),
+                "요금": _parking_fee(lot),
+                "전체 면수": _to_int(lot.get("CPCTY")),
+            }
+            for lot in ordered[:ACCESS_LIST_LIMIT]
+        ],
+    }
+
+
+def _summarize_subway(stations, place_name):
+    result = []
+    for station in stations:
+        name = str(station.get("SUB_STN_NM") or "").strip()
+        if not name:
+            continue
+        line = str(station.get("SUB_STN_LINE") or "").strip()
+        arrivals = {}
+        for train in station.get("SUB_DETAIL") or []:
+            message = str(train.get("SUB_ARMG1") or "").replace("[", "").replace("]", "").strip()
+            if message:
+                arrivals.setdefault(train.get("SUB_DIR"), f"{train.get('SUB_ROUTE_NM', '')}: {message}")
+        elevators = [item for item in station.get("SUB_FACIINFO") or [] if item.get("ELVTR_SE") == "EV"]
+        info = {
+            "역": name if name.endswith("역") else f"{name}역",
+            "호선": f"{line}호선" if line.isdigit() else line,
+            "도착 예정": list(arrivals.values()),
+        }
+        if elevators:
+            usable = sum(item.get("USE_YN") == "사용가능" for item in elevators)
+            info["엘리베이터"] = f"{len(elevators)}대 중 {usable}대 사용 가능"
+        result.append(info)
+    # 장소 이름과 같은 말로 시작하는 역을 먼저 보여 줍니다. 예: 홍대 관광특구 → 홍대입구역
+    return sorted(result, key=lambda info: info["역"][:2] not in place_name)
+
+
+def _summarize_bikes(spots):
+    result = [
+        {"이름": re.sub(r"^\d+\.\s*", "", str(spot.get("SBIKE_SPOT_NM") or "")).strip(), "자전거": count}
+        for spot in spots
+        if (count := _to_int(spot.get("SBIKE_PARKING_CNT"))) is not None
+    ]
+    result.sort(key=lambda spot: -spot["자전거"])
+    return {
+        "대여소 수": len(result),
+        "자전거 합계": sum(spot["자전거"] for spot in result),
+        "목록": result[:ACCESS_LIST_LIMIT],
+    }
+
+
+def has_access_info(access, topic):
+    """도로와 지하철은 값이 있는지, 주차와 따릉이는 목록이 있는지로 판단합니다."""
+    value = access.get(topic)
+    return bool(value.get("목록")) if topic in ("주차", "따릉이") and value else bool(value)
+
+
+def summarize_access(place_name, citydata):
+    """장소까지 가는 방법(도로, 지하철, 주차, 따릉이)을 화면과 Solar가 함께 쓰는 모양으로 요약합니다."""
+    def records(key):
+        section = citydata.get(key)
+        return [item for item in section if isinstance(item, dict)] if isinstance(section, list) else []
+
+    traffic = citydata.get("ROAD_TRAFFIC_STTS")
+    road = traffic.get("AVG_ROAD_DATA") if isinstance(traffic, dict) else None
+    road = road if isinstance(road, dict) else {}
+    road_summary = {}
+    if road.get("ROAD_TRAFFIC_IDX"):
+        road_summary = {
+            "상태": road["ROAD_TRAFFIC_IDX"],
+            "평균 속도": f"시속 {road.get('ROAD_TRAFFIC_SPD')}km",
+            "안내": road.get("ROAD_MSG", ""),
+        }
+    return {
+        "장소명": place_name,
+        "도로": road_summary,
+        "지하철": _summarize_subway(records("SUB_STTS"), place_name),
+        "주차": _summarize_parking(records("PRK_STTS")),
+        "따릉이": _summarize_bikes(records("SBIKE_STTS")),
+    }
+
+
+def feature_access(place_code, place_name, topics=(), question=""):
+    """가는 방법을 조회해 (답변, 요약 데이터)를 돌려줍니다. topics가 비면 모든 항목을 봅니다."""
+    access = summarize_access(place_name, get_citydata(place_code))
+    selected = [topic for topic in ACCESS_TOPICS if topic in topics] or list(ACCESS_TOPICS)
+    access = {"장소명": place_name, **{topic: access[topic] for topic in selected}}
+    known = {
+        topic: access[topic] if has_access_info(access, topic) else "정보 없음" for topic in selected
+    }
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=TEMPERATURE,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    answer = model.invoke([
+        SystemMessage(content=ACCESS_SYSTEM_PROMPT),
+        HumanMessage(content=f"장소: {place_name}\n가는 방법 요약 데이터:\n{known}\n사용자 질문: {question or '어떻게 가면 좋아?'}"),
+    ]).content
+    return answer, access
+
+
 def feature_1(place_code, place_name, question=""):
     citydata = get_citydata(place_code)
     summary = summarize_citydata(place_name, citydata)
@@ -330,7 +499,7 @@ def feature_1(place_code, place_name, question=""):
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
     answer = model.invoke(messages).content
-    return answer, summary, forecasts
+    return answer, summary, forecasts, summarize_access(place_name, citydata)
 
 
 def feature_2(candidates, condition):
@@ -402,7 +571,7 @@ def route_question(history, known_summaries=()):
     """대화를 보고 할 일을 고릅니다. 장소 상황은 답하지 않고 어떤 기능을 쓸지만 정합니다.
 
     history는 {"role": "user" 또는 "assistant", "text": 글} 목록입니다.
-    action은 check, compare, missing_info, out_of_scope, reply 중 하나입니다.
+    action은 check, access, compare, missing_info, out_of_scope, reply 중 하나입니다.
     """
     system = CHAT_SYSTEM_PROMPT
     if known_summaries:
@@ -418,7 +587,19 @@ def route_question(history, known_summaries=()):
         max_tokens=MAX_TOKENS,
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
-    response = model.bind_tools([CheckPlace, ComparePlaces, MissingInfo, OutOfScope]).invoke(messages)
+    response = model.bind_tools([CheckPlace, CheckAccess, ComparePlaces, MissingInfo, OutOfScope]).invoke(messages)
+
+    # 주차나 교통을 물으면 다른 도구보다 먼저 처리합니다.
+    access_calls = [CheckAccess(**call["args"]) for call in response.tool_calls if call["name"] == "CheckAccess"]
+    if access_calls:
+        places = list(dict.fromkeys(call.place.strip() for call in access_calls if call.place.strip()))
+        if not places:
+            return {"action": "reply", "text": CHAT_ASK_PLACE_MESSAGE}
+        return {
+            "action": "access",
+            "places": places,
+            "topics": list(dict.fromkeys(topic for call in access_calls for topic in call.topics)),
+        }
 
     names = []
     condition = ""
