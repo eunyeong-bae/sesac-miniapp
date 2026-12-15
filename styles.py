@@ -1,6 +1,7 @@
 """앱의 공통 CSS와 푸터를 제공합니다."""
 
 import random
+import time
 
 import streamlit as st
 
@@ -52,6 +53,12 @@ def inject_styles():
                 linear-gradient(180deg, var(--color-gradient-start) 0%, var(--color-gradient-mid) 54%, var(--color-gradient-end) 100%);
             transition: background-color 0.6s ease, background-image 0.6s ease;
         }
+        /* 넓은 화면에서 본문이 가로로 길어지지 않게 가운데로 모읍니다. 좌우 여백을 포함한 너비입니다. */
+        [data-testid="stMainBlockContainer"] {
+            box-sizing: border-box;
+            max-width: 1120px;
+            margin-inline: auto;
+        }
         [class*="st-key-glass-"] {
             background-color: var(--glass-bg);
             background-image: linear-gradient(180deg, var(--glass-highlight) 0%, var(--color-glass-fade) 72%);
@@ -98,29 +105,63 @@ def inject_styles():
             .weather-snow { display: block !important; top: var(--snow-static-top); opacity: 0.52; }
         }
         .source-badge {
-            position: fixed;
-            right: 16px;
-            bottom: 16px;
-            z-index: 1000;
-            max-width: calc(100vw - 32px);
+            width: fit-content;
+            max-width: 100%;
+            margin: 1rem 0 0 auto;
             padding: 0.45rem 0.75rem;
             border: 1px solid var(--glass-border);
             border-radius: var(--radius-card);
             background: var(--glass-bg);
-            -webkit-backdrop-filter: blur(16px) saturate(145%);
-            backdrop-filter: blur(16px) saturate(145%);
             box-shadow: var(--shadow-source-badge);
             color: var(--color-muted);
             font-size: 0.72rem;
             line-height: 1.35;
-            pointer-events: none;
         }
-        .source-badge-spacer {
-            height: 3rem;
+        /* 사이드바를 여닫아도 맞도록 창이 아닌 본문 너비를 기준으로 배치합니다. */
+        [class*="st-key-row-"] { container-type: inline-size; }
+        @container (max-width: 760px) {
+            .st-key-row-metrics [data-testid="stHorizontalBlock"],
+            .st-key-row-detail [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+            .st-key-row-metrics [data-testid="stColumn"] {
+                flex: 1 1 calc(50% - 1rem) !important;
+                min-width: calc(50% - 1rem) !important;
+            }
+            .st-key-row-detail [data-testid="stColumn"] {
+                flex: 1 1 100% !important;
+                min-width: 100% !important;
+            }
+        }
+        @container (max-width: 600px) {
+            .st-key-row-title [data-testid="stHorizontalBlock"],
+            .st-key-row-upcoming [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+            .st-key-row-title [data-testid="stColumn"],
+            .st-key-row-upcoming [data-testid="stColumn"] {
+                flex: 1 1 100% !important;
+                min-width: 100% !important;
+            }
+            .st-key-row-metrics [data-testid="stMetricValue"] { font-size: 1.6rem; }
         }
         </style>
         """,
         unsafe_allow_html=True,
+    )
+
+
+def close_sidebar_on_mobile():
+    """사이드바가 본문을 덮는 너비(768px 이하)에서만 열린 사이드바를 닫습니다."""
+    # Streamlit에는 사이드바를 닫는 Python API가 없어 기본 닫기 버튼을 누릅니다.
+    # 이 버튼은 사이드바가 열려 있을 때만 있으므로, 닫힌 사이드바를 다시 열지 않습니다.
+    # 내용이 같으면 Streamlit이 스크립트를 다시 실행하지 않아, 호출마다 다른 값을 넣습니다.
+    st.html(
+        f"""
+        <script>
+        // {time.time_ns()}
+        if (window.innerWidth <= 768) {{
+            document.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click();
+        }}
+        </script>
+        """,
+        unsafe_allow_javascript=True,
     )
 
 
@@ -235,9 +276,8 @@ def weather_banner_html(theme, icon, label):
 
 
 def render_source_badge():
-    """화면 구석에 고정 출처 배지를 표시하고 끝 공간을 확보합니다."""
+    """본문 끝에 출처 배지를 표시합니다."""
     st.markdown(
-        '<div class="source-badge">데이터 출처: 서울 열린데이터광장 실시간 도시데이터</div>'
-        '<div class="source-badge-spacer" aria-hidden="true"></div>',
+        '<div class="source-badge">데이터 출처: 서울 열린데이터광장 실시간 도시데이터</div>',
         unsafe_allow_html=True,
     )

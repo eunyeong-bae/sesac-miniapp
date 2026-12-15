@@ -60,13 +60,14 @@ if saved_result := st.session_state.get("feature_1_result"):
             return "정보 없음"
         return f"{value}{suffix}"
 
-    title_col, timestamp_col = st.columns([2.4, 1])
+    # row- 컨테이너는 styles.py에서 본문 너비에 맞춰 열 배치를 바꿉니다.
+    title_col, timestamp_col = st.container(key="row-title").columns([2.4, 1])
     with title_col:
         st.subheader(saved_result["place_name"])
     with timestamp_col.container(border=True):
         st.caption("📡 데이터 기준 시각")
         st.write(
-            f"혼잡도 {display_value(summary.get('인구 정보 기준 시각'))} · "
+            f"혼잡도 {display_value(summary.get('인구 정보 기준 시각'))}  \n"
             f"날씨 {display_value(summary.get('날씨 정보 기준 시각'))}"
         )
 
@@ -92,17 +93,17 @@ if saved_result := st.session_state.get("feature_1_result"):
             if abs(closest_forecast["시각"] - target_time) <= timedelta(minutes=60):
                 one_hour_forecast = display_value(closest_forecast.get("예측 혼잡도"))
 
-    metric_cols = st.columns(4)
-    with metric_cols[0].container(border=True, key="glass-metric-congestion"):
+    metric_cols = st.container(key="row-metrics").columns(4)
+    with metric_cols[0].container(border=True, key="glass-metric-congestion", height="stretch"):
         st.metric(
             "👥 혼잡도",
             display_value(summary.get("혼잡도 단계")),
-            delta=f"1시간 뒤 예측 혼잡도: {one_hour_forecast}",
+            delta=f"1시간 뒤: {one_hour_forecast}",
             delta_color="off",
             delta_arrow="off",
             border=False,
         )
-    with metric_cols[1].container(border=True, key="glass-metric-temperature"):
+    with metric_cols[1].container(border=True, key="glass-metric-temperature", height="stretch"):
         st.metric(
             "🌡️ 기온",
             display_value(summary.get("기온"), " ℃"),
@@ -111,9 +112,9 @@ if saved_result := st.session_state.get("feature_1_result"):
             delta_arrow="off",
             border=False,
         )
-    with metric_cols[2].container(border=True, key="glass-metric-visit-time"):
+    with metric_cols[2].container(border=True, key="glass-metric-visit-time", height="stretch"):
         st.metric("🕒 추천 방문 시간", display_value(summary.get("추천 방문 시간")), border=False)
-    with metric_cols[3].container(border=True, key="glass-metric-air-quality"):
+    with metric_cols[3].container(border=True, key="glass-metric-air-quality", height="stretch"):
         st.metric(
             "🌫️ 미세먼지",
             display_value(summary.get("미세먼지 등급")),
@@ -123,7 +124,7 @@ if saved_result := st.session_state.get("feature_1_result"):
             border=False,
         )
 
-    chart_col, ai_col = st.columns([2, 1])
+    chart_col, ai_col = st.container(key="row-detail").columns([2, 1])
     with chart_col.container(border=True, key="glass-chart-forecast"):
         st.markdown("### 📊 시간대별 혼잡 예측")
         if forecasts:
@@ -149,14 +150,20 @@ if saved_result := st.session_state.get("feature_1_result"):
                     "data": {"values": chart_rows},
                     "layer": [
                         {
-                            "mark": {"type": "bar", "size": 40},
+                            "mark": {"type": "bar"},
                             "encoding": {
                                 "x": {
                                     "field": "시각",
                                     "type": "ordinal",
                                     "sort": None,
                                     "scale": {"paddingInner": 0.1, "paddingOuter": 0.05},
-                                    "axis": {"title": "시각", "labelAngle": 0},
+                                    "axis": {
+                                        "title": "시각",
+                                        "labelAngle": 0,
+                                        "labelOverlap": False,
+                                        # 좁은 화면에서는 "시"를 빼서 모든 시각을 표시합니다.
+                                        "labelExpr": "width < 400 ? replace(datum.label, '시', '') : datum.label",
+                                    },
                                 },
                                 "y": {
                                     "field": "예측 인구(최대)",
@@ -193,7 +200,7 @@ if saved_result := st.session_state.get("feature_1_result"):
         with st.expander("근거 데이터 보기"):
             st.json(summary)
 
-    future_cols = st.columns(3)
+    future_cols = st.container(key="row-upcoming").columns(3)
     for column, title, icon, card_id in zip(
         future_cols,
         ("가는 방법", "현장 알림", "오늘의 행사"),

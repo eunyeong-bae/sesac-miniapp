@@ -209,3 +209,6 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-15 | 프로젝트 안내 문서를 현재 코드에 맞게 고쳐 CLAUDE.md로 저장해 주세요 | CLAUDE.md, AGENTS.md | 코드와 대조해 solar.py 용도·error_text 위치·테스트 확인 기준을 바로잡은 CLAUDE.md를 추가하고, AGENTS.md의 Solar 호출·commit 메시지 규칙을 같은 내용으로 통일 |
 | 2026-12-15 | 미세먼지 등급을 요약 데이터와 카드에 추가해 주세요 | core.py, pages/place_detail.py, CLAUDE.md, test_log.md | 서울시 API의 미세먼지·초미세먼지 등급을 요약 데이터에 넣고 카드에 등급과 단위 붙인 수치를 표시, test_app.py 실행 기록 |
 | 2026-12-15 | 차트의 use_container_width 경고와 혼잡도·기온 카드 표시를 함께 고쳐 주세요 | pages/place_detail.py, CLAUDE.md, test_log.md | 차트 옵션을 width="stretch"로 바꾸고 카드 화살표를 없앴으며 체감 온도가 없으면 문구를 숨김, test_app.py 실행 기록 |
+| 2026-12-15 | 모바일, 태블릿, 웹 크기에 모두 대응해 주세요 | app.py, styles.py, pages/place_detail.py, CLAUDE.md, test_log.md | 본문 너비에 따라 카드·차트 열 배치를 바꾸고 차트 막대 겹침·시각 라벨 누락·문구 잘림을 수정, 출처 배지를 본문 끝으로 옮기고 모바일에서 사이드바를 접은 채 시작, test_app.py 실행 기록 |
+| 2026-12-15 | 모바일에서 메뉴를 고르면 사이드바가 닫히게 해 주세요 | app.py, styles.py, CLAUDE.md, test_log.md | 768px 이하에서 메뉴 선택 직후 사이드바를 닫는 기능을 추가하고 웹 크기에서는 열린 상태 유지, test_app.py 실행 기록 |
+| 2026-12-15 | 웹 화면에서 좌우 여백을 늘려 본문을 가운데로 모아 주세요 | styles.py, CLAUDE.md | 본문 최대 너비를 1120px(내용 960px)로 제한하고 가운데 정렬, 모바일·태블릿 배치 유지 |
