@@ -23,13 +23,14 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `core.py`: 화면 없는 로직 전부
   - 서울 API: `get_citydata`, `summarize_citydata`, `first_record`, `SeoulAPIError`
   - 기능 1 `feature_1`: 장소 하나 판단. 반환값이 3개 이상이라 테스트에서는 `answer, summary, *_ = feature_1(...)`
-  - 기능 2 `feature_2`: 후보 비교. `rank_places`로 순위를 Python이 계산하고,
+  - 기능 2 `feature_2`: 후보 비교. `classify_condition`(Solar)이 조건의 종류(기본, 자동차, 대중교통, 교통 전체)만 고르고 `rank_places`로 순위를 Python이 계산하고,
     `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
     반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
   - 챗봇: `route_question`이 tool calling(`CheckPlace`, `CheckAccess`, `ComparePlaces`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
     `find_places`가 이름을 121곳 목록과 맞춘다. 실제 판정은 `feature_1`, `feature_2`가 한다
   - 가는 방법: `summarize_access`가 도로, 지하철, 주차, 따릉이를 요약하고 `feature_access`가 물은 항목만 Solar로 설명한다.
-    `feature_1`의 네 번째 반환값도 같은 요약이다. 챗봇에서는 한 번에 한 곳만 안내한다
+    `feature_1`의 네 번째 반환값도 같은 요약이다. 챗봇에서 여러 곳을 물으면
+    도로·지하철은 `feature_2` 비교로 넘기고, 주차·따릉이만 물으면 한 곳씩 묻도록 안내한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
 - `pages/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
@@ -43,7 +44,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
 - `test_app.py`: 기능 함수를 직접 호출하고 Solar를 판사로 써서 requirements.md 테스트 입력 1, 2, 4를 판정,
-  결과를 test_log.md 끝에 추가한다. rank_places·find_places·summarize_access 단위 테스트와 챗봇 질문 분류 11개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  결과를 test_log.md 끝에 추가한다. rank_places·find_places·summarize_access 단위 테스트와 챗봇 질문 분류 11개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `requirements.md`: 기획, 체크리스트 10개, 테스트 입력 4개
 - `solar.py`: `chat` 함수. 앱은 STEP 2부터 쓰지 않지만(ChatUpstage로 대체) `test_app.py`의 Solar 판정이 쓰므로 지우지 않는다
 - `reference/`: 디자인 레퍼런스 이미지. .gitignore 대상, 커밋하지 않음
@@ -61,6 +62,9 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 추천 방문 시간: 같은 날 22시 이전 중 혼잡도가 가장 낮은 시각, 같으면 이른 시각 (Python 계산)
 - 순위: 비 안 오는 곳 먼저 → 혼잡도 낮은 순(여유 < 보통 < 약간 붐빔 < 붐빔). 둘 다 같으면 공동 순위(1, 1, 3). 1곳이면 순위 없음.
   비 여부나 혼잡도를 알 수 없는 곳은 뒤로 보낸다
+- 교통 조건의 순위: 비 여부와 혼잡도 사이에 교통 항목을 넣는다(`RANK_FACTORS`). 자동차는 도로 상황(원활 < 서행 < 정체),
+  대중교통은 지하철역 정보 유무, 교통 전체는 지하철역 → 도로 상황. 출발지를 모르므로 거리와 소요 시간은 판단하지 않는다.
+  순위에 쓴 기준은 카드 위에 표시한다. 비교 카드에는 역 이름을 나열하지 않고 역 정보가 없는 곳만 표시한다
 - 범위 밖 조건이면 정확히 OUT_OF_SCOPE_MESSAGE 만 표시
 
 ## 서울 citydata API 메모

@@ -182,6 +182,8 @@ def render_rank_cards(comparison, rank_info, summaries, key=""):
         {"장소명": summary["장소명"], "순위": None}
         for summary in summaries
     ]
+    if rank_info:
+        st.caption(f"순위 기준: {rank_info[0]['순위 기준']}")
     for index, ranked_place in enumerate(display_order, start=1):
         place_name = ranked_place["장소명"]
         title = (
@@ -191,4 +193,12 @@ def render_rank_cards(comparison, rank_info, summaries, key=""):
         )
         with st.container(key=f"glass-compare-place-{key}{index}"):
             st.markdown(f"### {title}")
+            # 교통 조건이면 순위에 쓴 값을 보여 줍니다. 지하철역은 대부분 있으므로 없는 곳만 표시합니다.
+            facts = []
+            if "도로 상황" in ranked_place:
+                facts.append(f"도로 상황 {ranked_place['도로 상황'] or '정보 없음'}")
+            if "지하철역" in ranked_place and not ranked_place["지하철역"]:
+                facts.append("지하철역 정보 없음")
+            if facts:
+                st.markdown(f"**{' · '.join(facts)}**")
             st.write(comments.get(place_name) or "설명을 불러오지 못했어요")

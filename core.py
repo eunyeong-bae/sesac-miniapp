@@ -39,7 +39,8 @@ COMPARISON_SYSTEM_PROMPT = """[역할]
 
 [배경]
 사용자는 후보 장소 여러 곳과 원하는 조건을 입력하고, 지금 어디로 가면 좋을지 순위를 보고 결정하려고 합니다.
-제공되는 데이터는 장소별 혼잡도와 날씨를 요약한 것입니다.
+제공되는 데이터는 장소별 혼잡도와 날씨를 요약한 것입니다. 교통 조건이면 장소 주변의 도로 상황이나 지하철역도 함께 제공됩니다.
+사용자의 출발지, 이동 거리, 소요 시간은 알 수 없습니다.
 
 [할 일]
 - 조건이 서울 나들이 장소 선택과 관계없으면 out_of_scope를 true로 설정하고 장소 설명은 비웁니다.
@@ -92,6 +93,14 @@ CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 �
 CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 날씨, 미세먼지, 추천 방문 시간과 가는 방법(도로, 지하철, 주차, 따릉이)을 알려 드릴 수 있어요."
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
+# 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
+RANK_FACTORS = {
+    "기본": (),
+    "자동차": ("도로 상황",),
+    "대중교통": ("지하철역",),
+    "교통 전체": ("지하철역", "도로 상황"),
+}
+ROAD_ORDER = {"원활": 0, "서행": 1, "정체": 2}
 ACCESS_TOPICS = ("도로", "지하철", "주차", "따릉이")
 ACCESS_LIST_LIMIT = 3  # 주차장과 따릉이 대여소를 장소마다 보여 줄 최대 개수
 CHAT_HISTORY_LIMIT = 8  # 질문을 분류할 때 함께 보내는 최근 메시지 수
@@ -111,13 +120,25 @@ class SeoulAPIError(Exception):
 
 class PlaceComment(BaseModel):
     name: str = Field(description="제공된 장소별 요약 데이터에 있는 장소명을 그대로 씁니다.")
-    comment: str = Field(description="혼잡도와 날씨가 사용자 조건에 맞는지 친근한 한두 문장으로 설명합니다.")
+    comment: str = Field(description="제공된 데이터가 사용자 조건에 맞는지 친근한 한두 문장으로 설명합니다. 도로 상황이나 지하철역이 제공되면 그것부터 말합니다.")
 
 
 class CompareResult(BaseModel):
     out_of_scope: bool = Field(description="조건이 서울 나들이 장소 선택과 관계없으면 true로 설정합니다.")
     places: list[PlaceComment] = Field(description="장소별 설명 목록입니다. 계산된 순위 정보의 순서를 따르고 장소명을 그대로 씁니다.")
-    conclusion: str = Field(description="결과를 반복하지 않고 지금 갈 곳을 한 문장으로 추천하며, 충족하지 못한 조건의 보완 방법을 덧붙입니다.")
+    conclusion: str = Field(description="순위가 가장 높은 곳을 지금 갈 곳으로 한 문장으로 추천하고, 충족하지 못한 조건의 보완 방법을 덧붙입니다. 순위가 낮은 곳이 더 낫다고 말하지 않습니다.")
+
+
+class ConditionBasis(BaseModel):
+    """나들이 조건이 이동 수단과 관련 있는지 분류합니다."""
+
+    basis: Literal["기본", "자동차", "대중교통", "교통 전체"] = Field(
+        description=(
+            "차, 운전, 길 막힘에 대한 조건이면 자동차, 지하철이나 대중교통에 대한 조건이면 대중교통, "
+            "수단을 정하지 않고 가기 편한 곳, 교통이나 접근성이 좋은 곳을 찾으면 교통 전체, "
+            "혼잡도, 날씨, 분위기나 산책, 사진, 휴식처럼 도착한 뒤의 활동에 대한 조건이면 기본입니다."
+        )
+    )
 
 
 class CheckPlace(BaseModel):
@@ -137,10 +158,10 @@ class CheckAccess(BaseModel):
 
 
 class ComparePlaces(BaseModel):
-    """서울 장소 두 곳 이상의 혼잡도와 날씨를 비교합니다. 주차나 교통 비교에는 쓰지 않습니다."""
+    """서울 장소 두 곳 이상을 비교합니다. 주차 요금이나 따릉이 비교에는 쓰지 않습니다."""
 
     places: list[str] = Field(description="비교할 장소 이름 목록입니다. 사용자가 말한 이름을 그대로 씁니다.")
-    condition: str = Field(default="", description="사용자가 말한 나들이 조건입니다. 없으면 비웁니다.")
+    condition: str = Field(default="", description="사용자가 말한 나들이 조건입니다. 예: 덜 붐비는 곳, 가기 편한 곳, 차로 가기 좋은 곳. 없으면 비웁니다.")
 
 
 class OutOfScope(BaseModel):
@@ -254,11 +275,19 @@ def _rain_status(summary):
         return None
 
 
-def rank_places(summaries):
-    """비가 오지 않는 곳과 혼잡도가 낮은 곳을 먼저 정렬해 순위를 매깁니다."""
+def _factor_rank(summary, factor):
+    """교통 항목의 순서를 숫자로 바꿉니다. 정보가 없는 곳은 뒤로 보냅니다."""
+    if factor == "도로 상황":
+        return ROAD_ORDER.get(summary.get(factor), len(ROAD_ORDER))
+    return 0 if summary.get(factor) else 1
+
+
+def rank_places(summaries, basis="기본"):
+    """비가 오지 않는 곳, 조건에 맞는 교통 여건, 혼잡도가 낮은 곳 순으로 정렬해 순위를 매깁니다."""
     if len(summaries) <= 1:
         return None
 
+    factors = RANK_FACTORS[basis]
     congestion_order = {"여유": 0, "보통": 1, "약간 붐빔": 2, "붐빔": 3}
     ranked = []
     for index, summary in enumerate(summaries):
@@ -269,6 +298,7 @@ def rank_places(summaries):
         sort_key = (
             0 if is_complete else 1,
             int(rain) if rain is not None else 0,
+            *(_factor_rank(summary, factor) for factor in factors),
             congestion_rank if congestion_rank is not None else 0,
             index,
         )
@@ -279,7 +309,7 @@ def rank_places(summaries):
     previous_key = None
     previous_rank = None
     for position, (sort_key, summary, rain, congestion) in enumerate(ranked, start=1):
-        comparison_key = sort_key[:3] if sort_key[0] == 0 else None
+        comparison_key = sort_key[:-1] if sort_key[0] == 0 else None
         if comparison_key is not None and comparison_key == previous_key:
             rank = previous_rank
         else:
@@ -289,6 +319,8 @@ def rank_places(summaries):
             "순위": rank,
             "비 여부": rain,
             "혼잡도 단계": congestion,
+            **{factor: summary.get(factor) for factor in factors},
+            "순위 기준": " → ".join(["비 여부", *factors, "혼잡도"]),
         })
         previous_key = comparison_key
         previous_rank = rank
@@ -502,25 +534,51 @@ def feature_1(place_code, place_name, question=""):
     return answer, summary, forecasts, summarize_access(place_name, citydata)
 
 
+def classify_condition(condition):
+    """조건이 교통과 관련 있는지 Solar가 고릅니다. 순위는 이 결과로 rank_places가 계산합니다."""
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=0,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    result = model.with_structured_output(ConditionBasis).invoke(f"나들이 조건: {condition}")
+    return result.basis if result else "기본"
+
+
+def _rank_factor_values(place_name, citydata, basis):
+    access = summarize_access(place_name, citydata)
+    values = {
+        "도로 상황": access["도로"].get("상태"),
+        # 순위에는 역이 있는지만 쓰므로 역 이름은 넘기지 않습니다. 이름은 가는 방법에서 보여 줍니다.
+        "지하철역": "있음" if access["지하철"] else None,
+    }
+    return {factor: values[factor] for factor in RANK_FACTORS[basis]}
+
+
 def feature_2(candidates, condition):
+    basis = classify_condition(condition)
     summaries = []
     for place in candidates:
         try:
             citydata = get_citydata(place["code"])
-            summaries.append(summarize_citydata(place["name"], citydata))
+            summaries.append({
+                **summarize_citydata(place["name"], citydata),
+                **_rank_factor_values(place["name"], citydata, basis),
+            })
         except (SeoulAPIError, requests.RequestException, KeyError, ValueError):
             continue
 
     if not summaries:
         return None, None, summaries
 
-    rank_info = rank_places(summaries)
+    rank_info = rank_places(summaries, basis)
     messages = [
         SystemMessage(content=COMPARISON_SYSTEM_PROMPT),
         HumanMessage(
             content=(
                 f"나들이 조건: {condition}\n"
-                f"장소별 실시간 요약 데이터:\n{summaries}\n"
+                f"장소별 실시간 요약 데이터(값이 비어 있으면 제공 정보 없음):\n{summaries}\n"
                 f"계산된 순위 정보(이 순서를 유지):\n{rank_info if rank_info is not None else '성공한 장소가 1곳이므로 순위 없음'}"
             )
         ),

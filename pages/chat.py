@@ -115,6 +115,10 @@ def answer_task(task, places):
             selected.append(matches[0])
 
     if route["action"] == "access":
+        # 주차와 따릉이는 순위 기준이 없어 한 곳씩 안내하고, 도로와 지하철은 비교로 넘깁니다.
+        compares_traffic = not route["topics"] or {"도로", "지하철"} & set(route["topics"])
+        if 1 < len(selected) <= MAX_COMPARE and compares_traffic:
+            return answer_compare(selected, task["question"])
         if len(selected) > 1:
             return reply("가는 방법은 한 번에 한 곳씩 확인할 수 있어요. 어느 장소부터 볼까요?")
         return answer_access(selected[0], route["topics"], task["question"])

@@ -90,6 +90,25 @@ def test_rank_places():
     assert core.rank_places([{"장소명": "한 곳", "혼잡도 단계": "여유"}]) is None
 
 
+def test_rank_places_by_traffic():
+    """교통 조건이면 비 여부 다음에 도로 상황이나 지하철역을 먼저 보는지 확인합니다."""
+    dry = {"강수 형태": "없음"}
+    places = [
+        {**dry, "장소명": "한산하지만 정체", "혼잡도 단계": "여유", "도로 상황": "정체", "지하철역": "있음"},
+        {**dry, "장소명": "붐비지만 원활", "혼잡도 단계": "붐빔", "도로 상황": "원활", "지하철역": None},
+        {**dry, "장소명": "도로 정보 없음", "혼잡도 단계": "여유", "도로 상황": None, "지하철역": "있음"},
+        {"강수 형태": "비", "장소명": "비 오고 원활", "혼잡도 단계": "여유", "도로 상황": "원활", "지하철역": "있음"},
+    ]
+
+    def order(basis):
+        return [(place["순위"], place["장소명"]) for place in core.rank_places(places, basis)]
+
+    assert order("기본") == [(1, "한산하지만 정체"), (1, "도로 정보 없음"), (3, "붐비지만 원활"), (4, "비 오고 원활")]
+    assert order("자동차") == [(1, "붐비지만 원활"), (2, "한산하지만 정체"), (3, "도로 정보 없음"), (4, "비 오고 원활")]
+    assert order("대중교통") == [(1, "한산하지만 정체"), (1, "도로 정보 없음"), (3, "붐비지만 원활"), (4, "비 오고 원활")]
+    assert order("교통 전체") == [(1, "한산하지만 정체"), (2, "도로 정보 없음"), (3, "붐비지만 원활"), (4, "비 오고 원활")]
+
+
 def test_find_places():
     """챗봇이 줄임말, 여러 후보, 목록에 없는 장소를 구분하는지 확인합니다."""
     places = core.load_places()
@@ -171,6 +190,25 @@ CHAT_CASES = [
 ]
 
 
+CONDITION_CASES = [
+    {"text": "가기에 편리한 곳", "basis": "교통 전체"},
+    {"text": "접근성 좋은 곳", "basis": "교통 전체"},
+    {"text": "차로 가기 편한 곳", "basis": "자동차"},
+    {"text": "지하철로 가기 좋은 곳", "basis": "대중교통"},
+    {"text": "아이와 걷기 좋은 한산한 곳", "basis": "기본"},
+    {"text": "산책하기 편한 곳", "basis": "기본"},
+]
+
+
+def run_condition_case(case):
+    """비교 조건의 종류를 알맞게 고르는지 코드로 판정합니다."""
+    try:
+        basis = core.classify_condition(case["text"])
+    except Exception as exception:
+        return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
+    return "예" if basis == case["basis"] else "아니요", f"고른 기준: {basis}"
+
+
 def run_chat_case(case):
     """챗봇 질문이 알맞은 기능과 장소로 연결되는지 코드로 판정합니다."""
     history = case.get("before", []) + [{"role": "user", "text": case["text"]}]
@@ -226,6 +264,7 @@ def run_case(places, test_case):
 def main():
     load_dotenv(".env", override=True)
     test_rank_places()
+    test_rank_places_by_traffic()
     test_find_places()
     test_summarize_access()
     places = load_place_map()
@@ -268,6 +307,9 @@ def main():
     for index, case in enumerate(CHAT_CASES, start=1):
         verdict, reason = run_chat_case(case)
         rows.append((f"챗봇 {index}", case["name"], verdict, reason))
+    for index, case in enumerate(CONDITION_CASES, start=1):
+        verdict, reason = run_condition_case(case)
+        rows.append((f"조건 {index}", case["text"], verdict, reason))
 
     table = [
         "| 번호 | 입력 | 판단 | 근거 |",
