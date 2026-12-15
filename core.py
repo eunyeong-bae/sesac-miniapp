@@ -675,7 +675,11 @@ def route_question(history, known_summaries=()):
         return {"action": action, "places": names, "condition": condition or DEFAULT_CONDITION}
     for call in response.tool_calls:
         if call["name"] == "MissingInfo":
-            return {"action": "missing_info", "topic": MissingInfo(**call["args"]).topic.strip()}
+            topic = MissingInfo(**call["args"]).topic.strip()
+            # 조회할 수 있는 항목을 모델이 없는 정보로 고르기도 해서, 그때는 장소를 되묻습니다.
+            if any(name in topic for name in ACCESS_TOPICS):
+                return {"action": "reply", "text": CHAT_ASK_PLACE_MESSAGE}
+            return {"action": "missing_info", "topic": topic}
     if any(call["name"] == "OutOfScope" for call in response.tool_calls):
         return {"action": "out_of_scope"}
     return {"action": "reply", "text": str(response.content).strip() or CHAT_ASK_PLACE_MESSAGE}
