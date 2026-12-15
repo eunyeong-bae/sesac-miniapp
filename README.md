@@ -206,3 +206,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-13 | feature_2에 구조화 출력을 적용하고 판정은 코드에서 계산하도록 바꿔 주세요 | core.py, pages/compare.py, test_app.py, test_log.md | Python 순위 계산·Pydantic 결과 스키마·순위별 카드 및 구조화 결과·순위 단위 테스트 추가, test_app.py 실행 기록 |
 | 2026-12-13 | compare.py의 display_order 카드 안쪽 여백을 조정해 주세요 | styles.py | 비교 결과 카드에 좌우 20px·상하 16px 패딩을 적용해 텍스트 여백 확보 |
 | 2026-12-13 | 사이드바 메뉴 전환 시 이전 화면 값을 초기화해 주세요 | app.py, pages/compare.py | 메뉴 전환 때 양쪽 페이지의 결과·안내·입력 상태를 지우고 비교 조건 입력에 명시적 키 추가 |
+| 2026-12-15 | 프로젝트 안내 문서를 현재 코드에 맞게 고쳐 CLAUDE.md로 저장해 주세요 | CLAUDE.md, AGENTS.md | 코드와 대조해 solar.py 용도·error_text 위치·테스트 확인 기준을 바로잡은 CLAUDE.md를 추가하고, AGENTS.md의 Solar 호출·commit 메시지 규칙을 같은 내용으로 통일 |

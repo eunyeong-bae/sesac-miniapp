@@ -1,0 +1,111 @@
+# CLAUDE.md — 서울 나들이 타이밍 (sesac-miniapp)
+
+AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "지금 나들이 가기 좋은지"와
+"후보 장소 중 어디가 나은지"를 근거와 함께 알려 주는 Streamlit 앱이다.
+포트폴리오로 계속 키우는 중이다.
+
+- 배포: Streamlit Community Cloud (main 브랜치 자동 배포)
+  https://sesac-miniapp-dinxtpslndzdwd8wegx7af.streamlit.app/
+- 발표 자료: presentation/index.html (Vercel 배포)
+- Codex 규칙은 AGENTS.md 에 있다. 같은 규칙을 따른다: @AGENTS.md
+
+## 스택
+- Python, uv (pyproject.toml + uv.lock), Streamlit >= 1.67
+- LLM: Upstage Solar Mini 4.5 (`solar-mini-4-5`) via LangChain `ChatUpstage` (langchain-upstage)
+- 데이터: 서울 열린데이터광장 실시간 도시데이터 API (`citydata`)
+- requests, python-dotenv, pydantic
+- `pydantic`(core.py)과 `openai`(pages/common.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
+  langchain-upstage를 통해 설치된다
+
+## 폴더 구조
+- `app.py`: 엔트리. `st.navigation`(position="hidden") + 사이드바 커스텀 메뉴 버튼, `inject_styles()` 호출,
+  메뉴 전환 시 `clear_page_state()`로 두 페이지 상태 초기화(`PAGE_STATE_KEYS` 목록)
+- `core.py`: 화면 없는 로직 전부
+  - 서울 API: `get_citydata`, `summarize_citydata`, `first_record`, `SeoulAPIError`
+  - 기능 1 `feature_1`: 장소 하나 판단. 반환값이 3개 이상이라 테스트에서는 `answer, summary, *_ = feature_1(...)`
+  - 기능 2 `feature_2`: 후보 비교. `rank_places`로 순위를 Python이 계산하고,
+    `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
+    반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
+  - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
+    OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
+- `pages/place_detail.py`: "한 곳 자세히 보기" (기본 페이지). 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
+- `pages/compare.py`: "후보 비교 추천". 결과는 "N위 · 장소명" glass 카드 + conclusion 강조
+- `pages/common.py`: 공통 헬퍼. `run_feature`(키 확인, spinner, 예외 처리),
+  `error_text`(Solar/LangChain 예외 → 사용자 안내 문구), `weather_theme`(날씨 테마 판정)
+- `styles.py`: 모든 CSS와 공통 HTML (`inject_styles()`), 날씨 배경·비/눈 애니메이션
+- `.streamlit/config.toml`: 하늘색 테마
+- `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
+- `test_app.py`: 기능 함수를 직접 호출하고 Solar를 판사로 써서 requirements.md 테스트 입력 1, 2, 4를 판정,
+  결과를 test_log.md 끝에 추가한다. rank_places 단위 테스트 포함. 입력 3(빈 입력)은 다루지 않는다
+- `requirements.md`: 기획, 체크리스트 10개, 테스트 입력 4개
+- `solar.py`: `chat` 함수. 앱은 STEP 2부터 쓰지 않지만(ChatUpstage로 대체) `test_app.py`의 Solar 판정이 쓰므로 지우지 않는다
+- `reference/`: 디자인 레퍼런스 이미지. .gitignore 대상, 커밋하지 않음
+
+## 설계 원칙 (가장 중요)
+- **판정은 코드, 설명은 LLM.** 기준이 정해진 판정(순위, 추천 방문 시간, 비 여부, 미세먼지 등급)은 Python이 계산하고
+  Solar는 그 결과를 자연스럽게 설명만 한다. 프롬프트 규칙을 늘려 순위/형식을 맞추려 하면 소형 모델이 규칙을 놓친다
+  (STEP 1에서 순위 불일치로 테스트 2 실패 → STEP 2에서 rank_places로 해결).
+- Solar에는 필요한 필드만 요약해서 넘긴다. API 응답 전체를 넘기지 않는다.
+- 화면 형식(순위 번호, 장소명, 카드)은 코드가 그리고, 모델 출력은 설명 문장에만 쓴다. 필요하면 구조화 출력(Pydantic).
+- 프롬프트는 [역할]/[배경]/[할 일]/[출력 형식]/[예시]로 나눈다. 데이터에 대한 사실은 배경, 모델이 할 일은 할 일,
+  예시 칸에는 답 모양만 둔다.
+
+## 도메인 규칙
+- 추천 방문 시간: 같은 날 22시 이전 중 혼잡도가 가장 낮은 시각, 같으면 이른 시각 (Python 계산)
+- 순위: 비 안 오는 곳 먼저 → 혼잡도 낮은 순(여유 < 보통 < 약간 붐빔 < 붐빔). 둘 다 같으면 공동 순위(1, 1, 3). 1곳이면 순위 없음.
+  비 여부나 혼잡도를 알 수 없는 곳은 뒤로 보낸다
+- 범위 밖 조건이면 정확히 OUT_OF_SCOPE_MESSAGE 만 표시
+
+## 서울 citydata API 메모
+- URL: `http://openapi.seoul.go.kr:8088/{KEY}/json/citydata/1/5/{장소코드}`
+- 오류는 JSON을 요청해도 XML로 온다 (예: INFO-100 인증키 오류)
+- `LIVE_PPLTN_STTS[0]`: 혼잡도, `FCST_PPLTN`(FCST_TIME, FCST_CONGEST_LVL, FCST_PPLTN_MIN/MAX). 값이 문자열이라 int 변환 필요
+- `WEATHER_STTS`는 리스트, `[0]`: TEMP, PRECPT_TYPE, PCP_MSG, PM10, PM10_INDEX, PM25, PM25_INDEX, FCST24HOURS.
+  미세먼지 등급은 `*_INDEX` 값("좋음" 등)을 그대로 쓴다
+- 아직 안 쓰는 필드: LIVE_CMRCL_STTS, ROAD_TRAFFIC_STTS, PRK_STTS, SUB_STTS, BUS_STN_STTS,
+  ACDNT_CNTRL_STTS, SBIKE_STTS, EVENT_STTS, LIVE_DST_MESSAGE
+
+## Streamlit / CSS 함정 (이미 겪은 것)
+- 배경은 `[data-testid="stApp"]`에 background 속성만 준다. position, height, display를 건드리면
+  stAppViewContainer 높이가 0이 되어 화면이 사라진다.
+- glass 카드는 `st.container(key="glass-...")` → `[class*="st-key-glass-"]` 선택자 하나로 스타일링.
+- 반응형 열 배치는 `st.container(key="row-...")`로 감싸고 styles.py의 `@container`(760px, 600px)로 바꾼다.
+  사이드바를 여닫으면 본문 너비가 달라지므로 창 너비(`@media`)를 기준으로 하지 않는다.
+- 본문 최대 너비는 `stMainBlockContainer`의 `max-width: 1120px`(좌우 여백 포함, 실제 내용 960px)로 정한다.
+- 사이드바 초기 상태는 `auto`. `expanded`로 두면 모바일 첫 화면에서 사이드바가 본문을 덮는다.
+- 메뉴를 고르면 `close_sidebar_on_mobile()`이 768px 이하에서 사이드바를 닫는다. Python API가 없어 `st.html` 스크립트로
+  기본 닫기 버튼(`stSidebarCollapseButton`)을 누르므로, Streamlit을 올린 뒤에는 동작을 다시 확인한다.
+  `st.html` 스크립트는 내용이 같으면 다시 실행되지 않아 호출마다 다른 값을 넣는다.
+- 차트 막대에 고정 `size`를 주지 않는다. 좁은 화면에서 막대가 겹친다.
+- 화면 확인은 375, 768, 1280px에서 한다. styles.py 변경이 안 보이면 앱을 다시 켠다.
+- 비/눈 애니메이션 레이어는 `pointer-events: none`, 고정 시드, 음수 animation-delay, `prefers-reduced-motion` 대응.
+  비 테마 배경이 어두우므로 빗줄기는 밝은 색.
+- 모바일 rerun으로 결과가 사라지는 문제는 `st.form` + `st.session_state`로 해결.
+- `st.markdown`은 줄바꿈 한 번을 공백으로 합친다.
+- 차트 x축 시각은 문자열 정렬되지 않게 datetime 기준 순서 → 범주형 한국어 라벨.
+- `st.metric` delta에 문자열을 주면 화살표가 어색하게 붙는다. `delta_arrow="off"`로 끈다.
+
+## 알려진 문제 / 다음 할 일
+- 혼잡도가 여유인데도 "운영 시간 확인" 문장이 붙음 → 코드에서 조건부로 붙이기
+- PAGE_STATE_KEYS 목록 관리 → 키에 페이지 접두사를 붙이고 접두사로 일괄 초기화
+- 결과 제목 `anchor=False`
+- 로드맵: 최적 타이밍(인구 예측 + 날씨 예보 결합) → 이동 수단·안전 알림 → 챗봇 + tool calling 전환
+  (사이드바 "💬 대화로 물어보기"는 현재 disabled "곧 제공")
+
+## 작업 규칙
+- 답변은 한국어. 기술 용어는 영어 그대로.
+- 커밋 메시지는 conventional commits 영어 접두사 + 한국어 설명(예: `feat: 미세먼지 등급 추가`), 코드 주석은 한국어.
+- feature 브랜치에서 작업 → main 머지 → push (main push = 배포). 관심사가 다른 변경은 커밋을 나눈다.
+- push는 커밋 단위로 한다. GitHub Actions AI 리뷰가 마지막 커밋만 보기 때문.
+- 파일을 바꾸면 README.md "프롬프트와 수정 이력" 표에 한 줄 추가 (AGENTS.md 규칙).
+- 완료 전 `uv run python test_app.py`를 실행해 출력 표의 판단이 모두 "예"인지 확인한다.
+  "아니요"가 있어도 정상 종료하므로 종료 코드로 판단하지 않는다.
+- 화면 변경과 테스트 입력 3(빈 입력)은 `uv run streamlit run app.py`로 직접 확인.
+- 테스트/미리보기용 버튼은 배포 전에 반드시 제거한다.
+- 요청받지 않은 리팩토링은 실행하지 말고 제안만 한다(현업 표준 근거와 함께).
+- 비가역 작업(force push, 배포 설정 변경, 파일 삭제)은 명령어만 보여 주고 직접 실행하지 않는다.
+
+## 보안
+- 키는 `.env`(로컬), Streamlit Secrets(배포), GitHub Secrets(AI 리뷰)에만 둔다. 이름: UPSTAGE_API_KEY, SEOUL_API_KEY
+- `.env.example`에는 키 이름만. `.env`는 커밋 금지, `git add` 전에 `git status` 확인
+- 키 값을 출력, 로그, 채팅에 남기지 않는다
