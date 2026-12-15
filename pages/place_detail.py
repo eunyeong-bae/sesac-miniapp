@@ -1,11 +1,8 @@
 """한 장소의 실시간 혼잡도와 날씨를 보여 줍니다."""
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-
 import streamlit as st
 
 from core import feature_1, load_places
-from pages.common import run_feature, weather_theme
+from pages.common import display_value, render_metric_cards, run_feature, weather_theme
 from styles import (
     apply_weather_background,
     render_source_badge,
@@ -55,11 +52,6 @@ if notice := st.session_state.get("feature_1_notice"):
 if saved_result := st.session_state.get("feature_1_result"):
     summary = saved_result["summary"]
 
-    def display_value(value, suffix=""):
-        if value in (None, "", "-", "정보없음"):
-            return "정보 없음"
-        return f"{value}{suffix}"
-
     # row- 컨테이너는 styles.py에서 본문 너비에 맞춰 열 배치를 바꿉니다.
     title_col, timestamp_col = st.container(key="row-title").columns([2.4, 1])
     with title_col:
@@ -80,49 +72,7 @@ if saved_result := st.session_state.get("feature_1_result"):
         unsafe_allow_html=True,
     )
     forecasts = saved_result.get("forecasts", [])
-    one_hour_forecast = "정보 없음"
-    if forecasts:
-        now = datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
-        target_time = now + timedelta(hours=1)
-        future_forecasts = [item for item in forecasts if item["시각"] >= now]
-        if future_forecasts:
-            closest_forecast = min(
-                future_forecasts,
-                key=lambda item: abs(item["시각"] - target_time),
-            )
-            if abs(closest_forecast["시각"] - target_time) <= timedelta(minutes=60):
-                one_hour_forecast = display_value(closest_forecast.get("예측 혼잡도"))
-
-    metric_cols = st.container(key="row-metrics").columns(4)
-    with metric_cols[0].container(border=True, key="glass-metric-congestion", height="stretch"):
-        st.metric(
-            "👥 혼잡도",
-            display_value(summary.get("혼잡도 단계")),
-            delta=f"1시간 뒤: {one_hour_forecast}",
-            delta_color="off",
-            delta_arrow="off",
-            border=False,
-        )
-    with metric_cols[1].container(border=True, key="glass-metric-temperature", height="stretch"):
-        st.metric(
-            "🌡️ 기온",
-            display_value(summary.get("기온"), " ℃"),
-            delta=f"체감 온도 {summary['체감 온도']} ℃" if "체감 온도" in summary else None,
-            delta_color="off",
-            delta_arrow="off",
-            border=False,
-        )
-    with metric_cols[2].container(border=True, key="glass-metric-visit-time", height="stretch"):
-        st.metric("🕒 추천 방문 시간", display_value(summary.get("추천 방문 시간")), border=False)
-    with metric_cols[3].container(border=True, key="glass-metric-air-quality", height="stretch"):
-        st.metric(
-            "🌫️ 미세먼지",
-            display_value(summary.get("미세먼지 등급")),
-            delta=f"{summary['미세먼지']} ㎍/㎥" if "미세먼지" in summary else None,
-            delta_color="off",
-            delta_arrow="off",
-            border=False,
-        )
+    render_metric_cards(summary, forecasts)
 
     chart_col, ai_col = st.container(key="row-detail").columns([2, 1])
     with chart_col.container(border=True, key="glass-chart-forecast"):

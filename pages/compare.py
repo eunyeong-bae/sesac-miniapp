@@ -2,7 +2,7 @@
 import streamlit as st
 
 from core import OUT_OF_SCOPE_MESSAGE, feature_2, load_places
-from pages.common import run_feature
+from pages.common import render_rank_cards, run_feature
 from styles import render_source_badge
 
 st.title("후보 비교 추천", anchor=False)
@@ -71,21 +71,7 @@ if saved_result := st.session_state.get("feature_2_result"):
     elif comparison_result.out_of_scope:
         st.info(OUT_OF_SCOPE_MESSAGE)
     else:
-        comments = {place.name: place.comment for place in comparison_result.places}
-        display_order = rank_info or [
-            {"장소명": summary["장소명"], "순위": None}
-            for summary in summaries
-        ]
-        for index, ranked_place in enumerate(display_order, start=1):
-            place_name = ranked_place["장소명"]
-            title = (
-                place_name
-                if ranked_place["순위"] is None
-                else f"{ranked_place['순위']}위 · {place_name}"
-            )
-            with st.container(key=f"glass-compare-place-{index}"):
-                st.markdown(f"### {title}")
-                st.write(comments.get(place_name) or "설명을 불러오지 못했어요")
+        render_rank_cards(comparison_result, rank_info, summaries)
         st.info(comparison_result.conclusion)
         with st.expander("Solar에 전달한 장소별 요약 데이터"):
             st.json(summaries)

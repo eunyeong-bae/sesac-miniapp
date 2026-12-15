@@ -17,18 +17,21 @@ st.set_page_config(
     initial_sidebar_state="auto",  # 모바일에서는 본문을 덮지 않게 접힌 채 시작합니다
 )
 
-detail_page = st.Page(
-    "pages/place_detail.py",
-    title="한 곳 자세히 보기",
-    icon="📍",
-    default=True,
-)
+chat_page = st.Page("pages/chat.py", title="대화로 물어보기", icon="💬", default=True)
+detail_page = st.Page("pages/place_detail.py", title="한 곳 자세히 보기", icon="📍")
 compare_page = st.Page("pages/compare.py", title="후보 비교 추천", icon="🧭")
 current_page = st.navigation(
-    [detail_page, compare_page],
+    [chat_page, detail_page, compare_page],
     position="hidden",
 )
 
+MENU_ITEMS = (
+    ("💬 대화로 물어보기", "menu_chat", chat_page, "pages/chat.py"),
+    ("📍 한 곳 자세히 보기", "menu_detail", detail_page, "pages/place_detail.py"),
+    ("🏆 후보 비교 추천", "menu_compare", compare_page, "pages/compare.py"),
+)
+
+# 대화(chat_messages)는 다른 메뉴에 다녀와도 이어지도록 여기에 넣지 않습니다.
 PAGE_STATE_KEYS = (
     "feature_1_notice",
     "feature_1_result",
@@ -49,33 +52,18 @@ def clear_page_state():
 with st.sidebar:
     st.markdown("### 서울 나들이 타이밍")
     st.caption("혼잡도와 날씨를 보고 지금 갈 곳을 찾아보세요.")
-    if st.button(
-        "📍 한 곳 자세히 보기",
-        key="menu_detail",
-        type="primary" if current_page.title == detail_page.title else "secondary",
-        width="stretch",
-    ):
-        st.session_state["close_sidebar"] = True
-        if current_page.title != detail_page.title:
-            clear_page_state()
-            st.switch_page("pages/place_detail.py")
-    if st.button(
-        "🏆 후보 비교 추천",
-        key="menu_compare",
-        type="primary" if current_page.title == compare_page.title else "secondary",
-        width="stretch",
-    ):
-        st.session_state["close_sidebar"] = True
-        if current_page.title != compare_page.title:
-            clear_page_state()
-            st.switch_page("pages/compare.py")
-    st.button(
-        "💬 대화로 물어보기",
-        key="menu_chat",
-        disabled=True,
-        width="stretch",
-    )
-    st.caption("곧 제공")
+    for label, menu_key, page, page_path in MENU_ITEMS:
+        is_current = current_page.title == page.title
+        if st.button(
+            label,
+            key=menu_key,
+            type="primary" if is_current else "secondary",
+            width="stretch",
+        ):
+            st.session_state["close_sidebar"] = True
+            if not is_current:
+                clear_page_state()
+                st.switch_page(page_path)
 
 inject_styles()
 

@@ -1,13 +1,14 @@
 """서울 나들이 앱의 데이터 처리와 Solar 호출 기능입니다."""
 import csv
 import os
+import re
 from datetime import datetime, time
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_upstage import ChatUpstage
 from pydantic import BaseModel, Field
 
@@ -49,7 +50,28 @@ COMPARISON_SYSTEM_PROMPT = """[역할]
 
 응답 스키마의 필드 설명과 장소 순위를 따라 구조화된 결과를 작성합니다."""
 
+CHAT_SYSTEM_PROMPT = """[역할]
+당신은 서울 나들이를 준비하는 사람의 질문을 듣고, 알맞은 도구를 고르는 도우미입니다.
+
+[배경]
+도구는 서울 주요 장소의 실시간 혼잡도, 날씨, 미세먼지, 오늘의 혼잡 예측을 조회합니다.
+당신은 도구 없이는 장소의 현재 상황을 알 수 없습니다. 이미 조회한 데이터가 있으면 아래에 함께 제공됩니다.
+
+[할 일]
+- 장소 한 곳의 상황이나 방문 시간을 물으면 CheckPlace를 씁니다.
+- 장소 두 곳 이상을 견주면 ComparePlaces를 씁니다. 앞 대화에 나온 장소를 가리키면 그 장소도 넣습니다.
+- 서울 나들이와 관계없는 질문이면 OutOfScope를 씁니다.
+- 이미 조회한 데이터만으로 답할 수 있는 이어지는 질문이면 도구 없이 그 데이터만 근거로 답합니다.
+- 장소를 말하지 않았으면 도구 없이 가고 싶은 장소를 되묻습니다.
+
+[출력 형식]
+- 도구 없이 답할 때는 한국어 한두 문장으로 씁니다."""
+
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
+CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 어려워요. 가고 싶은 서울 장소를 알려 주시면 지금 가기 좋은지 확인해 드릴게요."
+CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황을 확인해 드릴게요."
+DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
+CHAT_HISTORY_LIMIT = 8  # 질문을 분류할 때 함께 보내는 최근 메시지 수
 MODEL = "solar-mini-4-5"
 TEMPERATURE = 0.3  # 낮을수록 같은 입력에 비슷한 답이 나옵니다
 MAX_TOKENS = 1200  # 답 길이의 상한(토큰 수). 작으면 답이 중간에 잘립니다
@@ -73,6 +95,23 @@ class CompareResult(BaseModel):
     out_of_scope: bool = Field(description="조건이 서울 나들이 장소 선택과 관계없으면 true로 설정합니다.")
     places: list[PlaceComment] = Field(description="장소별 설명 목록입니다. 계산된 순위 정보의 순서를 따르고 장소명을 그대로 씁니다.")
     conclusion: str = Field(description="결과를 반복하지 않고 지금 갈 곳을 한 문장으로 추천하며, 충족하지 못한 조건의 보완 방법을 덧붙입니다.")
+
+
+class CheckPlace(BaseModel):
+    """서울 장소 한 곳이 지금 나들이 가기 좋은지, 언제 가면 좋은지 실시간 데이터로 확인합니다."""
+
+    place: str = Field(description="사용자가 말한 장소 이름을 그대로 씁니다. 예: 홍대")
+
+
+class ComparePlaces(BaseModel):
+    """서울 장소 두 곳 이상을 실시간 데이터로 비교합니다."""
+
+    places: list[str] = Field(description="비교할 장소 이름 목록입니다. 사용자가 말한 이름을 그대로 씁니다.")
+    condition: str = Field(default="", description="사용자가 말한 나들이 조건입니다. 없으면 비웁니다.")
+
+
+class OutOfScope(BaseModel):
+    """서울 나들이와 관계없는 질문일 때 씁니다."""
 
 
 def load_places():
@@ -262,7 +301,7 @@ def summarize_forecasts(citydata):
     return forecasts, {"추천 방문 시간": forecast_time.strftime("%H:%M"), "추천 시간 예측 혼잡도": congestion}
 
 
-def feature_1(place_code, place_name):
+def feature_1(place_code, place_name, question=""):
     citydata = get_citydata(place_code)
     summary = summarize_citydata(place_name, citydata)
     forecasts, recommendation = summarize_forecasts(citydata)
@@ -273,6 +312,7 @@ def feature_1(place_code, place_name):
         HumanMessage(
             content="아래 실시간 요약 데이터로 지금 나들이하기 좋은지 판단해 주세요.\n"
             + str(summary)
+            + (f"\n사용자 질문: {question}" if question else "")
         ),
     ]
     model = ChatUpstage(
@@ -318,3 +358,74 @@ def feature_2(candidates, condition):
     return result, rank_info, summaries
 
 
+def _normalize_place(name):
+    return re.sub(r"[^0-9a-z가-힣]", "", name.lower())
+
+
+def find_places(query, places):
+    """사용자가 말한 이름과 맞는 장소 목록을 돌려줍니다. 여러 곳이면 화면에서 고르게 합니다."""
+    target = _normalize_place(query)
+    if not target:
+        return []
+
+    exact = [place for place in places if _normalize_place(place["name"]) == target]
+    if exact:
+        return exact
+    # "창덕궁·종묘", "DDP(동대문디자인플라자)"처럼 이름이 여럿인 장소는 각각의 이름으로도 찾습니다.
+    by_part = [
+        place for place in places
+        if target in {_normalize_place(part) for part in re.split(r"[·()]", place["name"])}
+    ]
+    if by_part:
+        return by_part
+
+    # "성수동"처럼 끝 글자 때문에 못 찾으면 "성수"로 한 번 더 찾습니다.
+    for keyword in (target, re.sub(r"[동역]$", "", target)):
+        if len(keyword) >= 2:
+            partial = [place for place in places if keyword in _normalize_place(place["name"])]
+            if partial:
+                return partial
+    # "경복궁 근처"처럼 장소 이름 앞뒤에 다른 말이 붙은 경우입니다.
+    contained = [place for place in places if _normalize_place(place["name"]) in target]
+    return sorted(contained, key=lambda place: -len(place["name"]))[:1]
+
+
+def route_question(history, known_summaries=()):
+    """대화를 보고 할 일을 고릅니다. 장소 상황은 답하지 않고 어떤 기능을 쓸지만 정합니다.
+
+    history는 {"role": "user" 또는 "assistant", "text": 글} 목록입니다.
+    action은 check, compare, out_of_scope, reply 중 하나입니다.
+    """
+    system = CHAT_SYSTEM_PROMPT
+    if known_summaries:
+        system += f"\n\n[이미 조회한 데이터]\n{list(known_summaries)}"
+    messages = [SystemMessage(content=system)]
+    for message in history[-CHAT_HISTORY_LIMIT:]:
+        message_class = HumanMessage if message["role"] == "user" else AIMessage
+        messages.append(message_class(content=message["text"]))
+
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=0,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    response = model.bind_tools([CheckPlace, ComparePlaces, OutOfScope]).invoke(messages)
+
+    names = []
+    condition = ""
+    for call in response.tool_calls:
+        if call["name"] == "CheckPlace":
+            names.append(CheckPlace(**call["args"]).place)
+        elif call["name"] == "ComparePlaces":
+            compare = ComparePlaces(**call["args"])
+            names.extend(compare.places)
+            condition = condition or compare.condition.strip()
+    names = list(dict.fromkeys(name.strip() for name in names if name.strip()))
+
+    if names:
+        action = "check" if len(names) == 1 else "compare"
+        return {"action": action, "places": names, "condition": condition or DEFAULT_CONDITION}
+    if any(call["name"] == "OutOfScope" for call in response.tool_calls):
+        return {"action": "out_of_scope"}
+    return {"action": "reply", "text": str(response.content).strip() or CHAT_ASK_PLACE_MESSAGE}

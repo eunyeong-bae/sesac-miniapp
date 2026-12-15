@@ -212,3 +212,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-15 | 모바일, 태블릿, 웹 크기에 모두 대응해 주세요 | app.py, styles.py, pages/place_detail.py, CLAUDE.md, test_log.md | 본문 너비에 따라 카드·차트 열 배치를 바꾸고 차트 막대 겹침·시각 라벨 누락·문구 잘림을 수정, 출처 배지를 본문 끝으로 옮기고 모바일에서 사이드바를 접은 채 시작, test_app.py 실행 기록 |
 | 2026-12-15 | 모바일에서 메뉴를 고르면 사이드바가 닫히게 해 주세요 | app.py, styles.py, CLAUDE.md, test_log.md | 768px 이하에서 메뉴 선택 직후 사이드바를 닫는 기능을 추가하고 웹 크기에서는 열린 상태 유지, test_app.py 실행 기록 |
 | 2026-12-15 | 웹 화면에서 좌우 여백을 늘려 본문을 가운데로 모아 주세요 | styles.py, CLAUDE.md | 본문 최대 너비를 1120px(내용 960px)로 제한하고 가운데 정렬, 모바일·태블릿 배치 유지 |
+| 2026-12-15 | 첫 화면에 나들이 질문에 답하는 챗봇을 붙여 주세요 | core.py, app.py, pages/chat.py, pages/common.py, pages/place_detail.py, pages/compare.py, styles.py, test_app.py, test_log.md, CLAUDE.md | tool calling으로 질문을 분류해 기존 기능 1·2로 답하는 챗봇을 기본 페이지로 추가하고, 정보·순위 카드를 공통 함수로 옮겼으며 장소 찾기·질문 분류 테스트 추가 |

@@ -54,7 +54,8 @@ def inject_styles():
             transition: background-color 0.6s ease, background-image 0.6s ease;
         }
         /* 넓은 화면에서 본문이 가로로 길어지지 않게 가운데로 모읍니다. 좌우 여백을 포함한 너비입니다. */
-        [data-testid="stMainBlockContainer"] {
+        [data-testid="stMainBlockContainer"],
+        [data-testid="stBottomBlockContainer"] {
             box-sizing: border-box;
             max-width: 1120px;
             margin-inline: auto;
@@ -117,12 +118,17 @@ def inject_styles():
             font-size: 0.72rem;
             line-height: 1.35;
         }
+        /* 모바일 대화에서는 아이콘을 글 위로 올려 답변과 카드가 화면 폭을 다 쓰게 합니다. */
+        @media (max-width: 640px) {
+            [data-testid="stChatMessage"] { flex-direction: column; padding-inline: 0.5rem; }
+            [data-testid="stChatMessageContent"] { width: 100%; }
+        }
         /* 사이드바를 여닫아도 맞도록 창이 아닌 본문 너비를 기준으로 배치합니다. */
         [class*="st-key-row-"] { container-type: inline-size; }
         @container (max-width: 760px) {
-            .st-key-row-metrics [data-testid="stHorizontalBlock"],
+            [class*="st-key-row-metrics"] [data-testid="stHorizontalBlock"],
             .st-key-row-detail [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
-            .st-key-row-metrics [data-testid="stColumn"] {
+            [class*="st-key-row-metrics"] [data-testid="stColumn"] {
                 flex: 1 1 calc(50% - 1rem) !important;
                 min-width: calc(50% - 1rem) !important;
             }
@@ -139,7 +145,7 @@ def inject_styles():
                 flex: 1 1 100% !important;
                 min-width: 100% !important;
             }
-            .st-key-row-metrics [data-testid="stMetricValue"] { font-size: 1.6rem; }
+            [class*="st-key-row-metrics"] [data-testid="stMetricValue"] { font-size: 1.6rem; }
         }
         </style>
         """,

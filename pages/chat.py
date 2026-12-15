@@ -1,0 +1,184 @@
+"""질문을 받아 장소 판단이나 후보 비교 결과를 대화로 보여 주는 첫 화면입니다."""
+import streamlit as st
+
+from core import (
+    CHAT_OUT_OF_SCOPE_MESSAGE,
+    feature_1,
+    feature_2,
+    find_places,
+    load_places,
+    route_question,
+)
+from pages.common import call_feature, render_metric_cards, render_rank_cards
+from styles import render_source_badge
+
+EXAMPLE_QUESTIONS = (
+    "지금 경복궁 가도 괜찮아?",
+    "서울숲이랑 북촌 중 어디가 덜 붐벼?",
+    "여의도한강공원은 몇 시에 가면 좋아?",
+)
+MAX_COMPARE = 3
+
+
+def ask(question, task=None):
+    """사용자 말을 대화에 더하고, 다음 실행에서 처리할 일을 남깁니다."""
+    st.session_state["chat_messages"].append({"role": "user", "text": question})
+    st.session_state["chat_task"] = task or {"question": question, "route": None, "chosen": {}}
+
+
+def known_summaries():
+    """이어지는 질문에 쓰도록 최근에 조회한 장소 데이터를 장소마다 하나씩 모읍니다."""
+    latest = {}
+    for message in reversed(st.session_state["chat_messages"]):
+        for summary in message.get("summaries", []):
+            latest.setdefault(summary["장소명"], summary)
+    return list(latest.values())[:MAX_COMPARE]
+
+
+def reply(text, **extra):
+    return {"role": "assistant", "text": text, **extra}
+
+
+def answer_check(place, question):
+    result, error = call_feature(feature_1, place["code"], place["name"], question)
+    if error:
+        return reply(error, is_error=True)
+    answer, summary, forecasts = result
+    return reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
+
+
+def answer_compare(selected, condition):
+    result, error = call_feature(feature_2, selected, condition)
+    if error:
+        return reply(error, is_error=True)
+    comparison, rank_info, summaries = result
+    if comparison is None:
+        return reply("장소 데이터를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.", is_error=True)
+    if comparison.out_of_scope:
+        return reply(CHAT_OUT_OF_SCOPE_MESSAGE)
+    loaded = {summary["장소명"] for summary in summaries}
+    return reply(
+        comparison.conclusion,
+        kind="compare",
+        comparison=comparison,
+        rank_info=rank_info,
+        summaries=summaries,
+        failures=[place["name"] for place in selected if place["name"] not in loaded],
+    )
+
+
+def answer_task(task, places):
+    """질문을 분류하고 장소를 확정한 뒤 기능 1이나 기능 2의 결과를 돌려줍니다."""
+    if task["route"] is None:
+        route, error = call_feature(
+            route_question, st.session_state["chat_messages"], known_summaries()
+        )
+        if error:
+            return reply(error, is_error=True)
+        task["route"] = route
+
+    route = task["route"]
+    if route["action"] == "out_of_scope":
+        return reply(CHAT_OUT_OF_SCOPE_MESSAGE)
+    if route["action"] == "reply":
+        return reply(route["text"])
+
+    selected = []
+    for query in route["places"]:
+        matches = [task["chosen"][query]] if query in task["chosen"] else find_places(query, places)
+        if not matches:
+            return reply(
+                f"'{query}'은(는) 조회할 수 있는 서울 주요 장소 {len(places)}곳에 없어요. "
+                "가까운 다른 장소 이름으로 물어봐 주세요."
+            )
+        if len(matches) > 1:
+            return reply(
+                f"'{query}'에 해당하는 장소가 {len(matches)}곳이에요. 어디를 볼까요?",
+                options=matches,
+                query=query,
+                task=task,
+            )
+        if matches[0] not in selected:
+            selected.append(matches[0])
+
+    if len(selected) == 1:
+        return answer_check(selected[0], task["question"])
+    if len(selected) > MAX_COMPARE:
+        return reply(f"한 번에 {MAX_COMPARE}곳까지 비교할 수 있어요. {MAX_COMPARE}곳만 골라서 다시 물어봐 주세요.")
+    return answer_compare(selected, route["condition"])
+
+
+def render_message(index, message, is_last):
+    with st.chat_message(message["role"]):
+        if message.get("is_error"):
+            st.warning(message["text"])
+            return
+        if message.get("place_name"):
+            st.markdown(f"**📍 {message['place_name']}**")
+        st.markdown(message["text"])
+
+        if message.get("kind") == "check":
+            render_metric_cards(message["summaries"][0], message["forecasts"], key=f"-chat-{index}")
+            with st.expander("근거 데이터 보기"):
+                st.json(message["summaries"][0])
+        elif message.get("kind") == "compare":
+            if message["failures"]:
+                st.warning(f"데이터를 불러오지 못한 장소: {', '.join(message['failures'])}")
+            render_rank_cards(
+                message["comparison"], message["rank_info"], message["summaries"], key=f"chat-{index}-"
+            )
+            with st.expander("근거 데이터 보기"):
+                st.json(message["summaries"])
+        elif message.get("options") and is_last:
+            names = [place["name"] for place in message["options"]]
+            picked = st.pills("장소 고르기", names, key=f"chat_pick_{index}", label_visibility="collapsed")
+            if picked:
+                task = message["task"]
+                task["chosen"][message["query"]] = message["options"][names.index(picked)]
+                ask(picked, task)
+                st.rerun()
+
+
+st.title("서울, 지금 어디로 갈까요?", anchor=False)
+st.write("가고 싶은 장소를 편하게 물어보세요. 실시간 혼잡도와 날씨를 확인해 답해 드려요.")
+
+try:
+    all_places = load_places()
+except (OSError, ValueError):
+    st.error("장소 목록을 읽지 못했습니다. data/seoul_places.csv를 확인해 주세요.")
+    render_source_badge()
+    st.stop()
+
+st.session_state.setdefault("chat_messages", [])
+
+# 입력창은 항상 화면 아래에 고정되므로, 대화보다 먼저 값을 받아 같은 실행에서 바로 보여 줍니다.
+if question := st.chat_input("예: 지금 경복궁 가도 괜찮아?", key="chat_input", max_chars=200):
+    if question.strip():
+        ask(question.strip())
+
+messages = st.session_state["chat_messages"]
+if not messages:
+    with st.container(key="chat-examples"):
+        st.caption("이렇게 물어보세요")
+        for number, example in enumerate(EXAMPLE_QUESTIONS):
+            if st.button(example, key=f"chat_example_{number}"):
+                ask(example)
+                st.rerun()
+
+has_task = "chat_task" in st.session_state
+for message_index, chat_message in enumerate(messages):
+    is_last_message = message_index == len(messages) - 1 and not has_task
+    render_message(message_index, chat_message, is_last_message)
+
+if has_task:
+    with st.chat_message("assistant"):
+        answer_message = answer_task(st.session_state["chat_task"], all_places)
+    messages.append(answer_message)
+    del st.session_state["chat_task"]
+    st.rerun()
+
+if messages and st.button("새 대화 시작", key="chat_reset"):
+    st.session_state["chat_messages"] = []
+    st.rerun()
+
+render_source_badge()

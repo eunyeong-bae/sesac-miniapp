@@ -26,17 +26,22 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - 기능 2 `feature_2`: 후보 비교. `rank_places`로 순위를 Python이 계산하고,
     `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
     반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
+  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `ComparePlaces`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
+    `find_places`가 이름을 121곳 목록과 맞춘다. 실제 판정은 `feature_1`, `feature_2`가 한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
-- `pages/place_detail.py`: "한 곳 자세히 보기" (기본 페이지). 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
+- `pages/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
+  이름에 맞는 장소가 여럿이면 버튼으로 고르게 하고, 대화는 `chat_messages`에 저장해 메뉴를 옮겨도 유지한다
+- `pages/place_detail.py`: "한 곳 자세히 보기". 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
 - `pages/compare.py`: "후보 비교 추천". 결과는 "N위 · 장소명" glass 카드 + conclusion 강조
-- `pages/common.py`: 공통 헬퍼. `run_feature`(키 확인, spinner, 예외 처리),
+- `pages/common.py`: 공통 헬퍼. `call_feature`(키 확인, spinner, 예외 처리 후 (결과, 오류 안내) 반환), `run_feature`(오류를 화면에 표시),
+  `render_metric_cards`·`render_rank_cards`(챗봇과 기존 페이지가 함께 쓰는 카드),
   `error_text`(Solar/LangChain 예외 → 사용자 안내 문구), `weather_theme`(날씨 테마 판정)
 - `styles.py`: 모든 CSS와 공통 HTML (`inject_styles()`), 날씨 배경·비/눈 애니메이션
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
 - `test_app.py`: 기능 함수를 직접 호출하고 Solar를 판사로 써서 requirements.md 테스트 입력 1, 2, 4를 판정,
-  결과를 test_log.md 끝에 추가한다. rank_places 단위 테스트 포함. 입력 3(빈 입력)은 다루지 않는다
+  결과를 test_log.md 끝에 추가한다. rank_places·find_places 단위 테스트와 챗봇 질문 분류 5개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `requirements.md`: 기획, 체크리스트 10개, 테스트 입력 4개
 - `solar.py`: `chat` 함수. 앱은 STEP 2부터 쓰지 않지만(ChatUpstage로 대체) `test_app.py`의 Solar 판정이 쓰므로 지우지 않는다
 - `reference/`: 디자인 레퍼런스 이미지. .gitignore 대상, 커밋하지 않음
@@ -89,8 +94,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 혼잡도가 여유인데도 "운영 시간 확인" 문장이 붙음 → 코드에서 조건부로 붙이기
 - PAGE_STATE_KEYS 목록 관리 → 키에 페이지 접두사를 붙이고 접두사로 일괄 초기화
 - 결과 제목 `anchor=False`
-- 로드맵: 최적 타이밍(인구 예측 + 날씨 예보 결합) → 이동 수단·안전 알림 → 챗봇 + tool calling 전환
-  (사이드바 "💬 대화로 물어보기"는 현재 disabled "곧 제공")
+- 챗봇: 장소 없이 묻는 추천("어디 가면 좋을까?")은 되묻기만 함 → 고궁·한강공원 같은 묶음별 추천
+- 로드맵: 최적 타이밍(인구 예측 + 날씨 예보 결합) → 이동 수단·안전 알림
 
 ## 작업 규칙
 - 답변은 한국어. 기술 용어는 영어 그대로.

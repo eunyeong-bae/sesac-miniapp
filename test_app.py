@@ -90,6 +90,52 @@ def test_rank_places():
     assert core.rank_places([{"장소명": "한 곳", "혼잡도 단계": "여유"}]) is None
 
 
+def test_find_places():
+    """챗봇이 줄임말, 여러 후보, 목록에 없는 장소를 구분하는지 확인합니다."""
+    places = core.load_places()
+
+    def names(query):
+        return [place["name"] for place in core.find_places(query, places)]
+
+    assert names("경복궁") == ["경복궁"]
+    assert names("덕수궁") == ["광화문·덕수궁"]
+    assert names("여의도 한강공원") == ["여의도한강공원"]
+    assert names("성수동") == ["성수카페거리"]
+    assert names("경복궁 근처") == ["경복궁"]
+    assert names("홍대") == ["홍대 관광특구", "홍대입구역(2호선)"]
+    assert names("해운대") == []
+    assert names("") == []
+
+
+CHAT_CASES = [
+    {"name": "한 곳 질문", "text": "지금 경복궁 가도 괜찮아?", "action": "check", "places": ["경복궁"]},
+    {"name": "비교 질문", "text": "홍대랑 성수 중에 어디가 덜 붐벼?", "action": "compare", "places": ["홍대", "성수"]},
+    {
+        "name": "이어지는 비교 질문",
+        "before": [
+            {"role": "user", "text": "지금 경복궁 가도 괜찮아?"},
+            {"role": "assistant", "text": "지금 경복궁은 나들이 가기 좋은 편이에요."},
+        ],
+        "text": "그럼 북촌이랑 비교하면?",
+        "action": "compare",
+        "places": ["경복궁", "북촌"],
+    },
+    {"name": "장소 없는 질문", "text": "오늘 어디 가면 좋을까?", "action": "reply"},
+    {"name": "주제와 다른 질문", "text": "오늘 오를 주식 추천해 줘", "action": "out_of_scope"},
+]
+
+
+def run_chat_case(case):
+    """챗봇 질문이 알맞은 기능과 장소로 연결되는지 코드로 판정합니다."""
+    history = case.get("before", []) + [{"role": "user", "text": case["text"]}]
+    try:
+        route = core.route_question(history)
+    except Exception as exception:
+        return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
+    matched = route["action"] == case["action"] and set(route.get("places", [])) == set(case.get("places", []))
+    return "예" if matched else "아니요", f"고른 기능: {route['action']}, 장소: {route.get('places', [])}"
+
+
 def run_case(places, test_case):
     result = ""
     summary = None
@@ -134,6 +180,7 @@ def run_case(places, test_case):
 def main():
     load_dotenv(".env", override=True)
     test_rank_places()
+    test_find_places()
     places = load_place_map()
     test_cases = [
         {
@@ -171,6 +218,9 @@ def main():
     for case in test_cases:
         verdict, reason = run_case(places, case)
         rows.append((case["number"], case["name"], verdict, reason))
+    for index, case in enumerate(CHAT_CASES, start=1):
+        verdict, reason = run_chat_case(case)
+        rows.append((f"챗봇 {index}", case["name"], verdict, reason))
 
     table = [
         "| 번호 | 입력 | 판단 | 근거 |",

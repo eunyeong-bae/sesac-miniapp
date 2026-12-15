@@ -1,5 +1,7 @@
 """페이지에서 함께 쓰는 화면 표시와 오류 안내 함수입니다."""
 import os
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import requests
 import streamlit as st
@@ -38,24 +40,99 @@ def error_text(error):
     return "Solar 에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 누릅니다."
 
 
-def run_feature(feature, *inputs):
-    # 키를 확인하고 기능 함수를 호출합니다. 실패하면 한글 안내를 보이고 None 을 돌려줍니다
+def call_feature(feature, *inputs):
+    """키를 확인하고 기능 함수를 호출해 (결과, 오류 안내)를 돌려줍니다. 성공하면 오류 안내가 None입니다."""
     if not os.getenv("SEOUL_API_KEY"):
-        st.warning("서울시 API 키가 없어 실시간 데이터를 조회하지 않았습니다. " + KEY_HELP)
-        return None
+        return None, "서울시 API 키가 없어 실시간 데이터를 조회하지 않았습니다. " + KEY_HELP
     if not os.getenv("UPSTAGE_API_KEY"):
-        st.warning("Solar API 키가 없어 판단을 요청하지 않았습니다. " + KEY_HELP)
-        return None
+        return None, "Solar API 키가 없어 판단을 요청하지 않았습니다. " + KEY_HELP
     try:
         with st.spinner("실시간 데이터와 나들이 판단을 확인하고 있습니다"):
-            return feature(*inputs)
+            return feature(*inputs), None
     except SeoulAPIError as error:
-        st.error(str(error))
+        return None, str(error)
     except (KeyError, IndexError, ValueError):  # 답이 예상과 다른 모양일 때
-        st.error("Solar 가 예상과 다른 응답을 돌려줬습니다. 잠시 뒤 다시 누릅니다.")
+        return None, "Solar 가 예상과 다른 응답을 돌려줬습니다. 잠시 뒤 다시 누릅니다."
     except (requests.RequestException, APIError, LangChainException) as error:
-        st.error(error_text(error))
-    return None
+        return None, error_text(error)
 
 
+def run_feature(feature, *inputs):
+    """기능 함수를 호출하고, 실패하면 한글 안내를 보이고 None을 돌려줍니다."""
+    result, error = call_feature(feature, *inputs)
+    if error:
+        st.error(error)
+        return None
+    return result
 
+
+def display_value(value, suffix=""):
+    if value in (None, "", "-", "정보없음"):
+        return "정보 없음"
+    return f"{value}{suffix}"
+
+
+def render_metric_cards(summary, forecasts, key=""):
+    """혼잡도·기온·추천 방문 시간·미세먼지 카드를 그립니다. 한 화면에 여러 번 그리면 key를 다르게 줍니다."""
+    one_hour_forecast = "정보 없음"
+    if forecasts:
+        now = datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+        target_time = now + timedelta(hours=1)
+        future_forecasts = [item for item in forecasts if item["시각"] >= now]
+        if future_forecasts:
+            closest_forecast = min(
+                future_forecasts,
+                key=lambda item: abs(item["시각"] - target_time),
+            )
+            if abs(closest_forecast["시각"] - target_time) <= timedelta(minutes=60):
+                one_hour_forecast = display_value(closest_forecast.get("예측 혼잡도"))
+
+    metric_cols = st.container(key=f"row-metrics{key}").columns(4)
+    with metric_cols[0].container(border=True, key=f"glass-metric-congestion{key}", height="stretch"):
+        st.metric(
+            "👥 혼잡도",
+            display_value(summary.get("혼잡도 단계")),
+            delta=f"1시간 뒤: {one_hour_forecast}",
+            delta_color="off",
+            delta_arrow="off",
+            border=False,
+        )
+    with metric_cols[1].container(border=True, key=f"glass-metric-temperature{key}", height="stretch"):
+        st.metric(
+            "🌡️ 기온",
+            display_value(summary.get("기온"), " ℃"),
+            delta=f"체감 온도 {summary['체감 온도']} ℃" if "체감 온도" in summary else None,
+            delta_color="off",
+            delta_arrow="off",
+            border=False,
+        )
+    with metric_cols[2].container(border=True, key=f"glass-metric-visit-time{key}", height="stretch"):
+        st.metric("🕒 추천 방문 시간", display_value(summary.get("추천 방문 시간")), border=False)
+    with metric_cols[3].container(border=True, key=f"glass-metric-air-quality{key}", height="stretch"):
+        st.metric(
+            "🌫️ 미세먼지",
+            display_value(summary.get("미세먼지 등급")),
+            delta=f"{summary['미세먼지']} ㎍/㎥" if "미세먼지" in summary else None,
+            delta_color="off",
+            delta_arrow="off",
+            border=False,
+        )
+
+
+def render_rank_cards(comparison, rank_info, summaries, key=""):
+    """코드가 계산한 순위대로 장소별 카드를 그립니다. 한 화면에 여러 번 그리면 key를 다르게 줍니다."""
+    comments = {place.name: place.comment for place in comparison.places}
+    display_order = rank_info or [
+        {"장소명": summary["장소명"], "순위": None}
+        for summary in summaries
+    ]
+    for index, ranked_place in enumerate(display_order, start=1):
+        place_name = ranked_place["장소명"]
+        title = (
+            place_name
+            if ranked_place["순위"] is None
+            else f"{ranked_place['순위']}위 · {place_name}"
+        )
+        with st.container(key=f"glass-compare-place-{key}{index}"):
+            st.markdown(f"### {title}")
+            st.write(comments.get(place_name) or "설명을 불러오지 못했어요")
