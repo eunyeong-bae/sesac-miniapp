@@ -21,16 +21,19 @@ SYSTEM_PROMPT = """
 
 [배경]
 사용자는 가고 싶은 서울의 장소 한 곳을 골랐고, 지금 가도 괜찮은지 빠르게 알고 싶어 합니다.
-제공되는 데이터는 해당 장소의 혼잡도, 날씨, 미세먼지 수치와 등급, 혼잡도 예측을 요약한 것이며, 추천 방문 시간이 함께 제공될 수 있습니다.
+제공되는 데이터는 해당 장소의 혼잡도, 날씨, 미세먼지 수치와 등급, 혼잡도 예측, 오늘의 비·눈 예보를 요약한 것이며, 추천 방문 시간이 함께 제공될 수 있습니다.
+추천 방문 시간은 비나 눈 예보가 없는 시간 중 가장 한산한 시간으로 이미 계산한 값입니다.
 
 [할 일]
 - 제공된 요약 데이터만 근거로 판단합니다.
 - 이유를 쓸 때 혼잡도와 날씨의 수치나 상태를 그대로 다시 나열하지 않습니다.
-- 지금 혼잡도가 보통 이상이고 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 안내하고 운영 시간은 확인이 필요하다고 덧붙입니다.
+- 사용자 질문이 함께 오면 그 질문에 먼저 답합니다. 특정 시간의 날씨를 물으면 시간별 날씨 예보에서 찾아 답합니다.
+- 오늘 비나 눈 예보가 있으면 언제인지 알려 줍니다.
+- 지금 혼잡도가 보통 이상이거나 비나 눈이 오고, 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 안내하고 운영 시간은 확인이 필요하다고 덧붙입니다.
 - 요약 데이터에 없는 수치나 사실은 만들지 않으며, 정보가 없으면 확인할 수 없다고 말합니다.
 
 [출력 형식]
-- 제목 없이, 지금 가기 좋은지 판단하는 한 문장으로 시작합니다.
+- 제목 없이 시작합니다. 사용자 질문이 있으면 첫 문장은 그 질문의 답이고, 없으면 지금 가기 좋은지 판단하는 한 문장입니다.
 - 이어서 데이터에 근거한 이유 2~3개를 씁니다.
 - 한국어로 작성합니다."""
 
@@ -73,11 +76,11 @@ CHAT_SYSTEM_PROMPT = """[역할]
 당신은 서울 나들이를 준비하는 사람의 질문을 듣고, 알맞은 도구를 고르는 도우미입니다.
 
 [배경]
-도구는 서울 주요 장소의 실시간 혼잡도, 날씨, 미세먼지, 오늘의 혼잡 예측과 도로 상황, 지하철, 주차장, 따릉이를 조회합니다.
+도구는 서울 주요 장소의 실시간 혼잡도, 날씨, 미세먼지, 오늘의 혼잡 예측과 시간별 날씨 예보, 도로 상황, 지하철, 주차장, 따릉이를 조회합니다.
 당신은 도구 없이는 장소의 현재 상황을 알 수 없습니다. 이미 조회한 데이터가 있으면 아래에 함께 제공됩니다.
 
 [할 일]
-- 장소 한 곳의 상황이나 방문 시간을 물으면 CheckPlace를 씁니다.
+- 장소 한 곳의 상황이나 방문 시간을 물으면 CheckPlace를 씁니다. 저녁에 비가 오는지처럼 오늘의 날씨 예보를 물을 때도 씁니다.
 - 가는 방법, 차가 막히는지, 주차와 주차 요금, 지하철, 따릉이를 물으면 CheckAccess를 씁니다. 장소를 말하지 않았으면 앞 대화의 장소를 씁니다. 두 곳의 주차나 교통을 견주면 ComparePlaces 대신 CheckAccess를 장소마다 씁니다.
 - 장소 두 곳 이상을 견주면 ComparePlaces를 씁니다. 앞 대화에 나온 장소를 가리키면 그 장소도 넣습니다.
 - 입장료, 운영 시간, 버스 도착 시간, 맛집, 행사, 역사, 내일 이후의 날씨나 혼잡도를 물으면 장소를 말했더라도 MissingInfo를 씁니다. 지금의 날씨, 미세먼지, 혼잡도에는 쓰지 않습니다.
@@ -90,7 +93,9 @@ CHAT_SYSTEM_PROMPT = """[역할]
 
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 어려워요. 가고 싶은 서울 장소를 알려 주시면 지금 가기 좋은지 확인해 드릴게요."
-CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 날씨, 미세먼지, 추천 방문 시간과 가는 방법(도로, 지하철, 주차, 따릉이)을 알려 드릴 수 있어요."
+CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 오늘 날씨와 예보, 미세먼지, 추천 방문 시간과 가는 방법(도로, 지하철, 주차, 따릉이)을 알려 드릴 수 있어요."
+FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 데이터는 오늘 것만 안내합니다
+TODAY_PATTERN = re.compile(r"오늘|지금")
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 # 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
@@ -142,7 +147,7 @@ class ConditionBasis(BaseModel):
 
 
 class CheckPlace(BaseModel):
-    """서울 장소 한 곳이 지금 나들이 가기 좋은지, 언제 가면 좋은지 실시간 데이터로 확인합니다."""
+    """서울 장소 한 곳이 지금 나들이 가기 좋은지, 언제 가면 좋은지, 오늘 비가 오는지 실시간 데이터로 확인합니다."""
 
     place: str = Field(description="사용자가 말한 장소 이름을 그대로 씁니다. 예: 홍대")
 
@@ -327,14 +332,79 @@ def rank_places(summaries, basis="기본"):
     return rank_info
 
 
-def summarize_forecasts(citydata):
-    """예측 목록을 차트 데이터로 만들고, 오늘 22시 전 최저 혼잡 시간대를 고릅니다."""
+def _current_hour(now=None):
+    """지금이 속한 시각(예: 17:25 → 17:00)입니다. 이보다 앞선 예측은 지난 시간이라 쓰지 않습니다."""
+    now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    return now.replace(minute=0, second=0, microsecond=0)
+
+
+def weather_by_hour(citydata):
+    """24시간 날씨 예보를 {시각: {"강수", "강수 확률", "기온"}} 모양으로 바꿉니다."""
+    weather = first_record(citydata.get("WEATHER_STTS"))
+    raw_forecasts = weather.get("FCST24HOURS")
+    hours = {}
+    for item in raw_forecasts if isinstance(raw_forecasts, list) else []:
+        try:
+            forecast_time = datetime.strptime(str(item["FCST_DT"]), "%Y%m%d%H%M")
+        except (KeyError, TypeError, ValueError):
+            continue
+        precipitation = str(item.get("PRECPT_TYPE") or "").strip()
+        hours[forecast_time] = {
+            "강수": precipitation if precipitation not in ("", "-", "정보없음") else None,
+            "강수 확률": _to_int(item.get("RAIN_CHANCE")),
+            "기온": _to_int(item.get("TEMP")),
+        }
+    return hours
+
+
+def summarize_weather_forecast(citydata, with_hours=False, now=None):
+    """오늘 남은 시간의 비·눈 예보를 "19~21시 비" 모양으로 요약합니다. with_hours면 시간별 예보도 넣습니다."""
+    current_hour = _current_hour(now)
+    hours = [
+        (forecast_time.hour, weather)
+        for forecast_time, weather in sorted(weather_by_hour(citydata).items())
+        if forecast_time.date() == current_hour.date() and forecast_time >= current_hour and weather["강수"]
+    ]
+    if not hours:
+        return {}
+
+    periods = []  # [시작 시각, 끝 시각, 강수 종류]
+    for hour, weather in hours:
+        if weather["강수"] == "없음":
+            continue
+        if periods and periods[-1][1] == hour - 1 and periods[-1][2] == weather["강수"]:
+            periods[-1][1] = hour
+        else:
+            periods.append([hour, hour, weather["강수"]])
+    summary = {
+        "오늘 비·눈 예보": ", ".join(
+            f"{start}시 {kind}" if start == end else f"{start}~{end}시 {kind}" for start, end, kind in periods
+        ) or "없음"
+    }
+    if with_hours:
+        summary["시간별 날씨 예보"] = {
+            f"{hour}시": f"{'비·눈 없음' if weather['강수'] == '없음' else weather['강수'] + ' 예보'}, 강수 확률 {weather['강수 확률']}%, 기온 {weather['기온']}도"
+            for hour, weather in hours
+        }
+    return summary
+
+
+def _wet_rank(precipitation):
+    """비·눈 예보가 없는 시간을 먼저, 예보를 모르는 시간을 다음, 비·눈이 오는 시간을 마지막에 둡니다."""
+    if precipitation is None:
+        return 1
+    return 0 if precipitation == "없음" else 2
+
+
+def summarize_forecasts(citydata, now=None):
+    """예측 목록을 차트 데이터로 만들고, 오늘 22시 전에서 비·눈이 없고 가장 한산한 시간을 고릅니다."""
     population = first_record(citydata.get("LIVE_PPLTN_STTS"))
     raw_forecasts = population.get("FCST_PPLTN")
     if not isinstance(raw_forecasts, list) or not raw_forecasts:
         return [], None
 
-    today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+    current_hour = _current_hour(now)
+    weather_hours = weather_by_hour(citydata)
     forecasts = []
     candidates = []
     congestion_order = {"여유": 0, "보통": 1, "약간 붐빔": 2, "붐빔": 3}
@@ -345,7 +415,7 @@ def summarize_forecasts(citydata):
         try:
             forecast_time = datetime.fromisoformat(str(item["FCST_TIME"]).replace("Z", "+00:00"))
             if forecast_time.tzinfo is not None:
-                forecast_time = forecast_time.astimezone(ZoneInfo("Asia/Seoul"))
+                forecast_time = forecast_time.astimezone(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
             population_min = int(item["FCST_PPLTN_MIN"])
             population_max = int(item["FCST_PPLTN_MAX"])
             congestion = str(item["FCST_CONGEST_LVL"]).strip()
@@ -359,17 +429,24 @@ def summarize_forecasts(citydata):
             "예측 혼잡도": congestion,
             "추천": False,
         })
-        if forecast_time.date() == today and forecast_time.time() < time(22, 0):
+        is_today = forecast_time.date() == current_hour.date()
+        if is_today and forecast_time >= current_hour and forecast_time.time() < time(22, 0):
             if congestion in congestion_order:
-                candidates.append((congestion_order[congestion], forecast_time, congestion))
+                precipitation = weather_hours.get(forecast_time, {}).get("강수")
+                candidates.append(
+                    (_wet_rank(precipitation), congestion_order[congestion], forecast_time, congestion, precipitation)
+                )
 
     if not candidates:
         return forecasts, None
-    _, forecast_time, congestion = min(candidates, key=lambda candidate: (candidate[0], candidate[1]))
+    *_, forecast_time, congestion, precipitation = min(candidates, key=lambda candidate: candidate[:3])
     for forecast in forecasts:
         if forecast["시각"] == forecast_time:
             forecast["추천"] = True
-    return forecasts, {"추천 방문 시간": forecast_time.strftime("%H:%M"), "추천 시간 예측 혼잡도": congestion}
+    recommendation = {"추천 방문 시간": forecast_time.strftime("%H:%M"), "추천 시간 예측 혼잡도": congestion}
+    if precipitation:
+        recommendation["추천 시간 비·눈 예보"] = precipitation
+    return forecasts, recommendation
 
 
 def _to_int(value):
@@ -516,6 +593,8 @@ def feature_1(place_code, place_name, question=""):
     forecasts, recommendation = summarize_forecasts(citydata)
     if recommendation:
         summary.update(recommendation)
+    # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
+    summary.update(summarize_weather_forecast(citydata, with_hours=bool(question)))
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(
@@ -670,6 +749,11 @@ def route_question(history, known_summaries=()):
             condition = condition or compare.condition.strip()
     names = list(dict.fromkeys(name.strip() for name in names if name.strip()))
 
+    # 내일 이후를 물었는데 모델이 조회를 고르면, 오늘 데이터로 답하지 않도록 막습니다.
+    # "오늘 주말인데 가도 돼?"처럼 오늘을 묻는 말은 막지 않습니다.
+    question = history[-1]["text"]
+    if names and FUTURE_DAY_PATTERN.search(question) and not TODAY_PATTERN.search(question):
+        return {"action": "missing_info", "topic": "내일 이후의 날씨와 혼잡도"}
     if names:
         action = "check" if len(names) == 1 else "compare"
         return {"action": action, "places": names, "condition": condition or DEFAULT_CONDITION}

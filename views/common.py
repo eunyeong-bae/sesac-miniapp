@@ -72,6 +72,14 @@ def display_value(value, suffix=""):
     return f"{value}{suffix}"
 
 
+def visit_weather_text(summary):
+    """추천 방문 시간의 비·눈 예보를 짧은 문구로 바꿉니다. 예보가 없으면 빈 글을 돌려줍니다."""
+    precipitation = summary.get("추천 시간 비·눈 예보")
+    if not precipitation:
+        return ""
+    return "비·눈 예보 없음" if precipitation == "없음" else f"{precipitation} 예보 있음"
+
+
 def render_metric_cards(summary, forecasts, key=""):
     """혼잡도·기온·추천 방문 시간·미세먼지 카드를 그립니다. 한 화면에 여러 번 그리면 key를 다르게 줍니다."""
     one_hour_forecast = "정보 없음"
@@ -107,7 +115,14 @@ def render_metric_cards(summary, forecasts, key=""):
             border=False,
         )
     with metric_cols[2].container(border=True, key=f"glass-metric-visit-time{key}", height="stretch"):
-        st.metric("🕒 추천 방문 시간", display_value(summary.get("추천 방문 시간")), border=False)
+        st.metric(
+            "🕒 추천 방문 시간",
+            display_value(summary.get("추천 방문 시간")),
+            delta=visit_weather_text(summary) or None,
+            delta_color="off",
+            delta_arrow="off",
+            border=False,
+        )
     with metric_cols[3].container(border=True, key=f"glass-metric-air-quality{key}", height="stretch"):
         st.metric(
             "🌫️ 미세먼지",

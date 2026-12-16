@@ -2,7 +2,14 @@
 import streamlit as st
 
 from core import feature_1, load_places
-from views.common import display_value, render_access_cards, render_metric_cards, run_feature, weather_theme
+from views.common import (
+    display_value,
+    render_access_cards,
+    render_metric_cards,
+    run_feature,
+    visit_weather_text,
+    weather_theme,
+)
 from styles import (
     apply_weather_background,
     render_source_badge,
@@ -82,7 +89,16 @@ if saved_result := st.session_state.get("feature_1_result"):
             recommendation = summary.get("추천 방문 시간")
             if recommendation:
                 recommended_level = summary.get("추천 시간 예측 혼잡도", "정보 없음")
-                st.success(f"추천 방문 시간: {recommendation} · 예측 혼잡도: {recommended_level}")
+                weather_text = visit_weather_text(summary)
+                message = f"추천 방문 시간: {recommendation} · 예측 혼잡도: {recommended_level}"
+                if weather_text:
+                    message += f" · {weather_text}"
+                if summary.get("추천 시간 비·눈 예보", "없음") == "없음":
+                    st.success(message)
+                else:
+                    st.warning(f"{message}  \n비·눈을 피할 수 있는 시간이 없어 가장 한산한 시간을 골랐어요.")
+            if today_rain := summary.get("오늘 비·눈 예보"):
+                st.caption(f"☔ 오늘 남은 시간 비·눈 예보: {today_rain}")
             chart_rows = []
             previous_date = forecasts[0]["시각"].date()
             for forecast in forecasts:

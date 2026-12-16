@@ -220,3 +220,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-15 | 후보 비교에서 지하철역 이름을 나열하지 않게 해 주세요 | core.py, pages/common.py, test_app.py, test_log.md, CLAUDE.md | 비교 카드와 Solar 설명에서 역 이름을 빼고 역 정보가 없는 곳만 표시, 챗봇이 장소 없는 주차 질문을 없는 정보로 답하던 문제 수정 |
 | 2026-12-15 | 앱이 막 켜졌을 때 메뉴 주소로 바로 들어와도 화면이 정상으로 나오게 고쳐 주세요 | app.py, pages/ → views/(chat.py, common.py, compare.py, place_detail.py, __init__.py), README.md, test_log.md, CLAUDE.md | Streamlit이 pages 폴더를 자동 메뉴로 인식해 app.py를 건너뛰던 문제를 폴더 이름을 views로 바꿔 해결 |
 | 2026-12-15 | 배포 후 Reboot이 필요할 수 있다는 점을 CLAUDE.md에 적어 주세요 | CLAUDE.md | 배포 후 앱 확인과 ImportError가 날 때 Reboot하는 방법을 작업 규칙에 추가 |
+| 2026-12-15 | 추천 방문 시간에 날씨 예보를 반영해 주세요 | core.py, views/common.py, views/place_detail.py, test_app.py, test_log.md, CLAUDE.md | 비·눈 예보가 없는 시간 중 가장 한산한 시간을 추천하고 예보를 화면에 표시, 챗봇이 오늘 날씨 예보 질문에 답하고 내일 이후 질문은 확인할 수 없다고 안내 |

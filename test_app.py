@@ -109,6 +109,60 @@ def test_rank_places_by_traffic():
     assert order("교통 전체") == [(1, "한산하지만 정체"), (2, "도로 정보 없음"), (3, "붐비지만 원활"), (4, "비 오고 원활")]
 
 
+TEST_NOW = datetime(2026, 12, 15, 17, 25)
+
+
+def make_forecast_citydata(hours):
+    """(시각, 혼잡도, 강수 종류) 목록으로 TEST_NOW 날짜의 예측 응답을 만듭니다. 강수가 None이면 날씨 예보를 뺍니다."""
+    today = TEST_NOW
+    return {
+        "LIVE_PPLTN_STTS": [{"FCST_PPLTN": [
+            {
+                "FCST_TIME": f"{today:%Y-%m-%d} {hour:02d}:00",
+                "FCST_CONGEST_LVL": level,
+                "FCST_PPLTN_MIN": "10",
+                "FCST_PPLTN_MAX": "20",
+            }
+            for hour, level, _ in hours
+        ]}],
+        "WEATHER_STTS": [{"FCST24HOURS": [
+            {"FCST_DT": f"{today:%Y%m%d}{hour:02d}00", "PRECPT_TYPE": kind, "RAIN_CHANCE": "60", "TEMP": "5"}
+            for hour, _, kind in hours
+            if kind
+        ]}],
+    }
+
+
+def test_visit_time_with_weather():
+    """추천 방문 시간이 비·눈 예보, 혼잡도, 이른 시각 순으로 정해지는지 확인합니다."""
+    def recommend(hours):
+        return core.summarize_forecasts(make_forecast_citydata(hours), now=TEST_NOW)[1]
+
+    # 18시가 더 한산해도 비가 오면 비가 없는 시간을 고릅니다.
+    picked = recommend([(17, "붐빔", "없음"), (18, "여유", "비"), (19, "보통", "없음"), (20, "보통", "없음")])
+    assert picked == {"추천 방문 시간": "19:00", "추천 시간 예측 혼잡도": "보통", "추천 시간 비·눈 예보": "없음"}
+    # 모든 시간에 비가 오면 가장 한산한 시간을 고르고 비 예보를 알립니다.
+    picked = recommend([(17, "붐빔", "비"), (18, "여유", "비/눈")])
+    assert (picked["추천 방문 시간"], picked["추천 시간 비·눈 예보"]) == ("18:00", "비/눈")
+    # 날씨 예보가 없으면 예전처럼 혼잡도만 봅니다. 22시 이후는 고르지 않습니다.
+    picked = recommend([(17, "보통", None), (18, "여유", None), (22, "여유", None)])
+    assert picked == {"추천 방문 시간": "18:00", "추천 시간 예측 혼잡도": "여유"}
+
+    # 이미 지난 시간은 고르지 않습니다.
+    assert recommend([(16, "여유", "없음"), (17, "보통", "없음")])["추천 방문 시간"] == "17:00"
+
+    def today_rain(hours):
+        summary = core.summarize_weather_forecast(make_forecast_citydata(hours), now=TEST_NOW)
+        return summary.get("오늘 비·눈 예보")
+
+    assert today_rain([(16, "여유", "비"), (17, "여유", "없음")]) == "없음"
+
+    assert today_rain([(17, "여유", "없음"), (18, "여유", "비"), (19, "여유", "비"), (21, "여유", "눈")]) == "18~19시 비, 21시 눈"
+    assert today_rain([(17, "여유", "없음")]) == "없음"
+    assert today_rain([(17, "여유", None)]) is None
+    assert core.summarize_weather_forecast({"WEATHER_STTS": None}) == {}
+
+
 def test_find_places():
     """챗봇이 줄임말, 여러 후보, 목록에 없는 장소를 구분하는지 확인합니다."""
     places = core.load_places()
@@ -182,6 +236,9 @@ CHAT_CASES = [
         "action": "reply",
     },
     {"name": "날씨만 묻는 질문", "text": "서울 지금 비 와?", "action": "reply"},
+    {"name": "오늘 날씨 예보 질문", "text": "경복궁 저녁에 비 와?", "action": "check", "places": ["경복궁"]},
+    {"name": "내일 날씨 질문", "text": "경복궁 내일 비 와?", "action": "missing_info"},
+    {"name": "오늘이 주말인 질문", "text": "오늘 주말인데 경복궁 가도 돼?", "action": "check", "places": ["경복궁"]},
     {"name": "주차 질문", "text": "경복궁 주차비 얼마야?", "action": "access", "places": ["경복궁"]},
     {"name": "장소 없는 주차 질문", "text": "주차돼?", "action": "reply"},
     {"name": "교통 질문", "text": "강남역 지금 길 막혀?", "action": "access", "places": ["강남역"]},
@@ -265,6 +322,7 @@ def main():
     load_dotenv(".env", override=True)
     test_rank_places()
     test_rank_places_by_traffic()
+    test_visit_time_with_weather()
     test_find_places()
     test_summarize_access()
     places = load_place_map()
