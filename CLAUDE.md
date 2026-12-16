@@ -103,7 +103,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 차트 막대에 고정 `size`를 주지 않는다. 좁은 화면에서 막대가 겹친다.
 - 화면 확인은 375, 768, 1280px에서 한다. styles.py 변경이 안 보이면 앱을 다시 켠다.
 - 비/눈 애니메이션 레이어는 `pointer-events: none`, 고정 시드, 음수 animation-delay, `prefers-reduced-motion` 대응.
-  비 테마 배경이 어두우므로 빗줄기는 밝은 색.
+  비 테마 배경이 밝으므로 빗줄기는 진한 색(밝은 색으로 두면 움직여도 보이지 않는다).
+  챗봇은 가장 최근 조회가 장소 한 곳이고 비나 눈이 올 때만 보여 준다(`render_chat_weather`). 비교 답변에는 보여 주지 않는다.
 - 모바일 rerun으로 결과가 사라지는 문제는 `st.form` + `st.session_state`로 해결.
 - `st.markdown`은 줄바꿈 한 번을 공백으로 합친다.
 - 차트 x축 시각은 문자열 정렬되지 않게 datetime 기준 순서 → 범주형 한국어 라벨.

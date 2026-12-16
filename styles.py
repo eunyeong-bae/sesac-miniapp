@@ -22,8 +22,9 @@ def inject_styles():
             --color-orb-two: rgba(88, 153, 211, 0.13);
             --color-orb-three: rgba(120, 169, 211, 0.12);
             --color-glass-fade: rgba(255, 255, 255, 0);
-            --color-rain-back: rgba(204, 229, 243, 0.72);
-            --color-rain-front: rgba(239, 248, 255, 0.9);
+            /* 비 테마 배경이 밝으므로 빗줄기는 진한 색을 씁니다. */
+            --color-rain-back: rgba(74, 111, 145, 0.75);
+            --color-rain-front: rgba(45, 85, 125, 0.9);
             --color-rain-veil: rgba(112, 120, 128, 0.02);
             --color-snowflake: rgba(255, 255, 255, 0.9);
             --glass-bg: rgba(255, 255, 255, 0.38);

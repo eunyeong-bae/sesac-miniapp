@@ -221,3 +221,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-15 | 앱이 막 켜졌을 때 메뉴 주소로 바로 들어와도 화면이 정상으로 나오게 고쳐 주세요 | app.py, pages/ → views/(chat.py, common.py, compare.py, place_detail.py, __init__.py), README.md, test_log.md, CLAUDE.md | Streamlit이 pages 폴더를 자동 메뉴로 인식해 app.py를 건너뛰던 문제를 폴더 이름을 views로 바꿔 해결 |
 | 2026-12-15 | 배포 후 Reboot이 필요할 수 있다는 점을 CLAUDE.md에 적어 주세요 | CLAUDE.md | 배포 후 앱 확인과 ImportError가 날 때 Reboot하는 방법을 작업 규칙에 추가 |
 | 2026-12-15 | 추천 방문 시간에 날씨 예보를 반영해 주세요 | core.py, views/common.py, views/place_detail.py, test_app.py, test_log.md, CLAUDE.md | 비·눈 예보가 없는 시간 중 가장 한산한 시간을 추천하고 예보를 화면에 표시, 챗봇이 오늘 날씨 예보 질문에 답하고 내일 이후 질문은 확인할 수 없다고 안내 |
+| 2026-12-16 | 비 애니메이션이 보이지 않는 문제를 고치고 챗봇에도 보여 주세요 | styles.py, views/chat.py, core.py, test_app.py, test_log.md, CLAUDE.md | 밝은 배경에 묻히던 빗줄기를 진한 색으로 변경, 챗봇에서 비나 눈이 오는 장소를 조회하면 애니메이션 표시, 온종일 비가 올 때 추천 이유를 코드로 정해 틀린 설명 방지 |

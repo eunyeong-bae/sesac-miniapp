@@ -11,8 +11,14 @@ from core import (
     load_places,
     route_question,
 )
-from views.common import call_feature, render_access_cards, render_metric_cards, render_rank_cards
-from styles import render_source_badge
+from views.common import (
+    call_feature,
+    render_access_cards,
+    render_metric_cards,
+    render_rank_cards,
+    weather_theme,
+)
+from styles import apply_weather_background, render_source_badge, render_weather_layer
 
 EXAMPLE_QUESTIONS = (
     "지금 경복궁 가도 괜찮아?",
@@ -129,6 +135,20 @@ def answer_task(task, places):
     return answer_compare(selected, route["condition"])
 
 
+def render_chat_weather():
+    """가장 최근 조회가 장소 한 곳이고 그곳에 비나 눈이 오면 배경과 애니메이션을 보여 줍니다."""
+    for message in reversed(st.session_state["chat_messages"]):
+        if not message.get("summaries"):
+            continue
+        # 여러 곳을 비교한 답은 장소마다 날씨가 다를 수 있어 보여 주지 않습니다.
+        if message.get("kind") == "check":
+            theme = weather_theme(message["summaries"][0])[0]
+            if theme in ("비", "눈"):
+                apply_weather_background(theme)
+                render_weather_layer(theme)
+        return
+
+
 def render_message(index, message, is_last):
     with st.chat_message(message["role"]):
         if message.get("is_error"):
@@ -194,6 +214,7 @@ has_task = "chat_task" in st.session_state
 for message_index, chat_message in enumerate(messages):
     is_last_message = message_index == len(messages) - 1 and not has_task
     render_message(message_index, chat_message, is_last_message)
+render_chat_weather()
 
 if has_task:
     with st.chat_message("assistant"):
