@@ -1,6 +1,7 @@
 """요구사항의 비어 있지 않은 테스트 입력을 기능 함수에 직접 넣어 확인합니다."""
 
 import csv
+import re
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -26,41 +27,133 @@ def load_place_map():
         }
 
 
-def result_to_readable_text(result):
-    """판정 결과를 Solar 심사자가 읽을 수 있는 한국어 텍스트로 바꿉니다."""
-    if isinstance(result, core.CompareResult):
-        return (
-            f"범위 밖 조건: {result.out_of_scope}\n"
-            f"장소별 설명: {[place.model_dump() for place in result.places]}\n"
-            f"총평: {result.conclusion}"
-        )
-    return str(result)
+# Solar가 앱 답변에서 뽑을 항목입니다. 요약 데이터는 보여 주지 않아 답변에 없는 값을 베낄 수 없습니다.
+ANSWER_FIELDS = {
+    "방문 판단": "지금 가기 좋은지 아닌지 말한 부분을 글자 그대로 짧게",
+    "혼잡도": "지금 혼잡도를 여유, 보통, 약간 붐빔, 붐빔 중 하나로",
+    "비나 눈": "지금 비가 오면 비, 눈이 오면 눈, 둘 다 오지 않는다고 말했으면 오지 않음. 나중의 예보는 제외",
+    "하늘": "맑음, 구름많음, 흐림처럼 하늘이 어떤지",
+    "기온": "지금 기온의 숫자",
+    "미세먼지": "미세먼지 등급을 좋음, 보통, 나쁨, 매우 나쁨 중 하나로",
+    "추천 시각": "추천하는 방문 시각을 24시간 기준의 시로. 예: 19시",
+}
 
 
-def ask_solar_judge(test_case, result, summary, ranking=None):
-    readable_result = result_to_readable_text(result)
-    prompt = (
-        "아래 앱 답변이 확인할 점을 만족하는지 판단하세요. 제공한 요약 데이터도 대조해 "
-        "답변 이유에 사용된 값이 요약 데이터와 일치하는지 확인하세요.\n"
-        "반드시 첫 줄은 '예' 또는 '아니요'만 쓰고, 다음 줄에는 근거를 한 줄로 작성하세요.\n"
-        f"확인할 점: {test_case['criterion']}\n"
-        f"기능 답변: {readable_result}\n"
-        f"Python 계산 순위: {ranking}\n"
-        f"Solar에 전달한 요약 데이터: {summary}"
-    )
-    result = chat(
+def extract_answer_values(answer):
+    """Solar가 앱 답변에서 말한 값만 뽑습니다. 말하지 않은 항목은 빼고 돌려줍니다."""
+    guides = "\n".join(f"{name}: {guide}" for name, guide in ANSWER_FIELDS.items())
+    response = chat(
         [
+            {"role": "system", "content": "너는 글에서 값을 찾아 옮겨 적는 검사자다. 글에 없는 값은 짐작하지 않는다."},
             {
-                "role": "system",
-                "content": "너는 서울 나들이 앱의 테스트 판정자다. 답변과 요약 데이터만 비교해 엄격히 판단한다.",
+                "role": "user",
+                "content": (
+                    "아래 글에서 항목마다 값을 찾아 한 줄에 하나씩 '항목: 값' 모양으로 모두 쓰세요. "
+                    "글에서 말하지 않은 항목은 '없음'이라고 씁니다. 다른 말은 쓰지 마세요.\n\n"
+                    f"{guides}\n\n[글]\n{answer}"
+                ),
             },
-            {"role": "user", "content": prompt},
         ],
         model=MODEL,
         temperature=0,
-        max_tokens=180,
+        max_tokens=300,
     )
-    return result["choices"][0]["message"]["content"].strip()
+    values = {}
+    for line in response["choices"][0]["message"]["content"].splitlines():
+        name, separator, value = line.partition(":")
+        name, value = name.strip(" -*"), value.strip(" '\"*.")
+        if separator and name in ANSWER_FIELDS and value not in ("", "없음"):
+            values[name] = value
+    return values
+
+
+def find_mismatches(values, summary):
+    """답변에서 뽑은 값이 요약 데이터와 다르면 '항목 답변 값 ≠ 데이터 값'으로 돌려줍니다."""
+    precipitation = summary.get("강수 형태", "")
+    if precipitation == "없음":
+        precipitation = "오지 않음"
+    dust_grades = [summary[key] for key in ("미세먼지 등급", "초미세먼지 등급") if key in summary]
+    recommended_hour = summary.get("추천 방문 시간", "").split(":")[0]
+
+    def number(text):
+        matched = re.search(r"-?\d+(\.\d+)?", str(text))
+        return float(matched.group()) if matched else None
+
+    def same_temperature(value):
+        actual, stated = number(summary.get("기온")), number(value)
+        return actual is not None and stated is not None and abs(actual - stated) < 1
+
+    checks = {
+        "혼잡도": (summary.get("혼잡도 단계"), lambda value: value == summary.get("혼잡도 단계")),
+        "비나 눈": (precipitation, lambda value: value in precipitation),
+        "하늘": (
+            summary.get("날씨 예보 하늘 상태"),
+            lambda value: value.replace(" ", "") == summary.get("날씨 예보 하늘 상태", "").replace(" ", ""),
+        ),
+        "기온": (summary.get("기온"), same_temperature),
+        "미세먼지": (" 또는 ".join(dict.fromkeys(dust_grades)), lambda value: value in dust_grades),
+        "추천 시각": (
+            summary.get("추천 방문 시간"),
+            lambda value: recommended_hour != "" and number(value) == number(recommended_hour),
+        ),
+    }
+    return [
+        f"{name} {values[name]} ≠ {expected or '데이터 없음'}"
+        for name, (expected, matches) in checks.items()
+        if name in values and not matches(values[name])
+    ]
+
+
+def judge_place_answer(answer, summary):
+    """기능 1의 답에 방문 판단, 혼잡도, 날씨가 있고 값이 요약 데이터와 같은지 판정합니다."""
+    values = extract_answer_values(answer)
+    problems = find_mismatches(values, summary)
+    problems += [f"{name} 없음" for name in ("방문 판단", "혼잡도") if name not in values]
+    if not {"비나 눈", "하늘", "기온"} & set(values):
+        problems.append("날씨 없음")
+    if problems:
+        return "아니요", " / ".join(problems)
+    return "예", "답변의 값이 요약 데이터와 같음: " + ", ".join(f"{name} {value}" for name, value in values.items())
+
+
+def judge_comparison(place_names, result, ranking, summaries):
+    """기능 2의 답에 장소마다 순위와 이유가 있고, 이유의 값이 요약 데이터와 같은지 판정합니다."""
+    if result.out_of_scope:
+        return "아니요", "나들이 조건인데 out_of_scope가 true입니다."
+    ranks = {place["장소명"]: place["순위"] for place in ranking}
+    comments = {place.name: place.comment for place in result.places}
+    summary_by_name = {summary["장소명"]: summary for summary in summaries}
+    problems = []
+    for name in place_names:
+        if name not in ranks or not comments.get(name, "").strip():
+            problems.append(f"{name}: 순위나 이유 없음")
+            continue
+        mismatches = find_mismatches(extract_answer_values(comments[name]), summary_by_name[name])
+        problems += [f"{name}: {mismatch}" for mismatch in mismatches]
+    if problems:
+        return "아니요", " / ".join(problems)
+    return "예", "이유의 값이 요약 데이터와 같음: " + ", ".join(f"{ranks[name]}위 {name}" for name in place_names)
+
+
+def test_find_mismatches():
+    """뽑은 값과 요약 데이터를 비교하는 규칙을 확인합니다."""
+    summary = {
+        "혼잡도 단계": "보통", "강수 형태": "비/눈", "기온": "5.8", "날씨 예보 하늘 상태": "구름많음",
+        "미세먼지 등급": "좋음", "초미세먼지 등급": "보통", "추천 방문 시간": "09:00",
+    }
+    same = {
+        "혼잡도": "보통", "비나 눈": "눈", "하늘": "구름 많음", "기온": "약 6도",
+        "미세먼지": "보통", "추천 시각": "9시", "방문 판단": "괜찮습니다",
+    }
+    assert find_mismatches(same, summary) == []
+    assert find_mismatches({}, summary) == []
+    different = {
+        "혼잡도": "붐빔", "비나 눈": "오지 않음", "하늘": "맑음", "기온": "21도",
+        "미세먼지": "나쁨", "추천 시각": "18시",
+    }
+    assert len(find_mismatches(different, summary)) == len(different)
+    assert find_mismatches({"비나 눈": "비"}, {"강수 형태": "없음"}) == ["비나 눈 비 ≠ 오지 않음"]
+    assert find_mismatches({"기온": "5도", "추천 시각": "19시"}, {}) == ["기온 5도 ≠ 데이터 없음", "추천 시각 19시 ≠ 데이터 없음"]
 
 
 def test_rank_places():
@@ -317,20 +410,16 @@ def run_case(places, test_case):
         summary = [] if test_case["kind"] == "feature_2" else {}
 
     try:
-        judgment = ask_solar_judge(test_case, result, summary, ranking)
+        if test_case["kind"] == "feature_1":
+            return judge_place_answer(result, summary)
+        return judge_comparison(test_case["places"], result, ranking, summary)
     except Exception as exception:
-        judgment = f"아니요\nSolar 판정 호출 오류: {type(exception).__name__}: {exception}"
-
-    lines = [line.strip() for line in judgment.splitlines() if line.strip()]
-    verdict = lines[0] if lines else "아니요"
-    if verdict not in {"예", "아니요"}:
-        verdict = "아니요"
-    reason = " ".join(lines[1:]) if len(lines) > 1 else "근거를 받지 못했습니다."
-    return verdict, reason
+        return "아니요", f"Solar 판정 호출 오류: {type(exception).__name__}: {exception}"
 
 
 def main():
     load_dotenv(".env", override=True)
+    test_find_mismatches()
     test_rank_places()
     test_rank_places_by_traffic()
     test_visit_time_with_weather()
