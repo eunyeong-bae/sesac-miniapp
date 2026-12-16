@@ -22,14 +22,14 @@ SYSTEM_PROMPT = """
 [배경]
 사용자는 가고 싶은 서울의 장소 한 곳을 골랐고, 지금 가도 괜찮은지 빠르게 알고 싶어 합니다.
 제공되는 데이터는 해당 장소의 혼잡도, 날씨, 미세먼지 수치와 등급, 혼잡도 예측, 오늘의 비·눈 예보를 요약한 것이며, 추천 방문 시간이 함께 제공될 수 있습니다.
-추천 방문 시간은 비나 눈 예보가 없는 시간 중 가장 한산한 시간으로 이미 계산한 값입니다.
+추천 방문 시간은 이미 계산한 값이고, 그 시간을 고른 까닭은 "추천 이유"에 있습니다.
 
 [할 일]
 - 제공된 요약 데이터만 근거로 판단합니다.
 - 이유를 쓸 때 혼잡도와 날씨의 수치나 상태를 그대로 다시 나열하지 않습니다.
 - 사용자 질문이 함께 오면 그 질문에 먼저 답합니다. 특정 시간의 날씨를 물으면 시간별 날씨 예보에서 찾아 답합니다.
 - 오늘 비나 눈 예보가 있으면 언제인지 알려 줍니다.
-- 지금 혼잡도가 보통 이상이거나 비나 눈이 오고, 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 안내하고 운영 시간은 확인이 필요하다고 덧붙입니다.
+- 지금 혼잡도가 보통 이상이거나 비나 눈이 오고, 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 추천 이유와 함께 안내합니다. 이때 마지막 문장에서 운영 시간을 방문 전에 확인하라고 알려 줍니다.
 - 요약 데이터에 없는 수치나 사실은 만들지 않으며, 정보가 없으면 확인할 수 없다고 말합니다.
 
 [출력 형식]
@@ -444,6 +444,16 @@ def summarize_forecasts(citydata, now=None):
         if forecast["시각"] == forecast_time:
             forecast["추천"] = True
     recommendation = {"추천 방문 시간": forecast_time.strftime("%H:%M"), "추천 시간 예측 혼잡도": congestion}
+    # 고른 까닭을 모델이 잘못 짐작하지 않도록 문장까지 코드에서 정합니다.
+    if precipitation is None:
+        reason = "남은 시간 중 가장 한산한 시간입니다."
+    elif precipitation == "없음":
+        reason = "비나 눈 예보가 없는 시간 중 가장 한산한 시간입니다."
+    else:
+        kinds = {candidate[-1] for candidate in candidates}
+        kind = kinds.pop() if len(kinds) == 1 else "비나 눈"
+        reason = f"이 시간에도 {kind} 예보가 있습니다. 남은 시간 내내 {kind} 예보라 피할 수 없어, 가장 한산한 시간을 골랐습니다."
+    recommendation["추천 이유"] = reason
     if precipitation:
         recommendation["추천 시간 비·눈 예보"] = precipitation
     return forecasts, recommendation
