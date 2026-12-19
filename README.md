@@ -133,6 +133,32 @@ https://sesac-miniapp-presentation.vercel.app/
   - 질문에 "지금"이 있어도 함께 넘긴 내일 날짜로 답했습니다. 내일 날짜는 내일을 물을 때만 넘기도록 고쳤습니다.
   - 이용 안내 질문을 여러 번 이어서 하면 모델이 앞의 답을 흉내 내어, 문서를 찾지 않고 "경복궁에 돗자리를 펴도 된다"고 지어냈습니다. 모델이 반드시 도구를 고르게 바꾸고, 이어진 대화를 테스트에 넣었습니다.
 
+### 골든셋 평가
+
+문서에 답이 있는 질문 20개와 없는 질문 5개로 골든셋(`eval/golden_guide.json`)을 만들고, 검색 개선 전후를 비교했습니다.
+
+- 찾은 문제: "경복궁 안에 돗자리 깔아도 돼?"에 답을 찾지 못했습니다. 금지 규칙 문단에는 "고궁"이라고만 적혀 있어, "경복궁"이 적힌 다른 문단에 밀려 5위였습니다.
+- 고친 방법: 고궁 공통 규칙 문단은 검색용 벡터를 만들 때 궁 이름 다섯 개를 붙였습니다. 화면과 Solar에는 원래 문단을 씁니다.
+- 고른 근거: 장소와 표현을 바꾼 검색 문장 60개로도 비교했습니다. 정답 문단을 상위 4개에서 찾은 수가 원래 55개, 장소 필터 56개, 궁 이름 60개였습니다.
+
+| 채점 | 지표 | 개선 전 | 개선 후 |
+|---|---|---|---|
+| 코드 | 정답 문단을 상위 4개에 찾음 | 0.95 | 1.00 |
+| 코드 | 맞는 문단을 근거로 씀 | 0.90 | 0.95 |
+| 코드 | 결론이 맞음 | 0.90 | 0.95 |
+| 코드 | 문서에 없을 때 거절 | 1.00 | 1.00 |
+| RAGAS | Faithfulness | 0.69 | 0.77 |
+| RAGAS | Answer Relevancy | 0.89 | 0.95 |
+| RAGAS | Answer Correctness | 0.88 | 0.90 |
+| RAGAS | Context Precision | 0.84 | 0.89 |
+| RAGAS | Context Recall | 0.91 | 1.00 |
+| RAGAS | Context Relevancy | 0.42 | 0.39 |
+
+- 코드 채점은 전후를 두 번씩 돌려 같은 점수가 나왔습니다. RAGAS 지표는 DeepEval로 한 번씩 쟀고 판사는 `solar-pro-4`입니다.
+- RAGAS 점수가 오른 것은 대부분 돗자리 문항 하나 덕분입니다. 이 문항을 빼면 여섯 지표의 차이가 모두 0.05보다 작습니다.
+- 판사도 틀립니다. 환불 문항은 개선 전후 모두 맞게 답했는데 Answer Correctness가 1.0에서 0.3으로 바뀌었습니다. 그래서 좋아졌는지는 코드 채점으로 판단했습니다.
+- 남은 문제: "창덕궁이랑 후원 다 보려면 얼마 들어?"는 문단을 모두 찾고도 전각 관람권 3,000원을 빼고 답할 때가 있습니다.
+
 ## 프롬프트와 수정 이력
 
 Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENTS.md 의 README 자동 기록 규칙).
@@ -250,3 +276,5 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-19 | 고궁·한강공원 이용 안내 문서로 RAG를 적용해 주세요 | rag.py, load_guides.py, data/guide_palace.txt, data/guide_hangang.txt, core.py, views/chat.py, views/common.py, test_app.py, test_log.md, pyproject.toml, uv.lock, .env.example, images/, CLAUDE.md, README.md | 안내 문서 30문단을 Supabase에 적재하고, 챗봇이 입장료·쉬는 날·이용 규칙 질문에 근거 문단과 함께 답하도록 추가. 쉬는 날과 나이별 무료 여부는 코드로 계산. 문서에 없으면 찾지 못했다고 안내 |
 | 2026-12-19 | "경복궁에 돗자리 펴도 돼?" 답이 맞는지 확인해 주세요 | core.py, test_app.py, test_log.md, CLAUDE.md, README.md | 틀린 답으로 확인. 이어진 대화에서 문서를 찾지 않고 지어내던 것을 도구를 반드시 고르게 바꿔 수정하고, 테스트 6개 추가 |
 | 2026-12-19 | 배포한 앱에서 "1~2월과 11~12월"에 취소선이 그어지는 문제 수정 | views/common.py, views/chat.py, views/place_detail.py, views/compare.py, CLAUDE.md | 물결표를 글자 그대로 보여 주는 plain_tilde 함수를 만들어 AI 글, 근거 문단, 비 예보에 적용 |
+| 2026-12-19 | 골든셋 평가 시작 | eval/golden_guide.json, eval/results/, evaluate_guide.py, rag.py, CLAUDE.md | 이용 안내 골든셋 25문항 초안과 코드 채점 스크립트를 만들고 현재 RAG의 기준 점수를 측정. 평가할 때 시각을 고정할 수 있게 feature_guide에 now 추가 |
+| 2026-12-19 | 골든셋 확정 후 검색 개선과 RAGAS 채점 진행 | rag.py, load_guides.py, evaluate_guide.py, eval/compare_search.py, eval/ragas_scores.py, eval/results/, CLAUDE.md, README.md | 검색 방법 8가지를 비교해 고궁 공통 규칙의 벡터에 궁 이름을 붙이는 방식으로 변경. 개선 전후를 코드와 RAGAS 지표 6개로 채점하고 결과를 README에 추가 |
