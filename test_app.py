@@ -82,6 +82,10 @@ def find_mismatches(values, summary):
 
     def same_temperature(value):
         actual, stated = number(summary.get("기온")), number(value)
+        if actual is not None and stated is None:
+            return ("영하" in value and actual < 0) or ("영상" in value and actual > 0)
+        if "영하" in value and stated is not None:
+            stated = -abs(stated)
         return actual is not None and stated is not None and abs(actual - stated) < 1
 
     checks = {
@@ -445,6 +449,15 @@ def run_guide_case(case):
     return "예" if matched else "아니요", f"근거: {used}, 답: {answer or '찾지 못함'}"
 
 
+def test_temperature_match():
+    """"영하"처럼 말로 쓴 기온도 데이터와 비교하고, 틀린 기온은 걸러 내는지 확인합니다."""
+    for stated, actual, matched in (
+        ("영하", "-1.3도", True), ("영하 1도", "-1.3도", True), ("-1.3도", "-1.3도", True), ("12도", "12.4도", True),
+        ("영상", "-1.3도", False), ("1.3도", "-1.3도", False), ("영하", "3도", False), ("영하 5도", "-1.3도", False), ("추움", "-1.3도", False),
+    ):
+        assert (find_mismatches({"기온": stated}, {"기온": actual}) == []) is matched, (stated, actual)
+
+
 def test_guide_rules():
     """나이와 쉬는 날을 코드가 바르게 계산하는지 확인합니다."""
     assert "20살 내국인은 고궁에 무료로" in rag.free_entry_answer("20살인데 경복궁 입장료 내야 해?")
@@ -546,6 +559,7 @@ def main():
     test_visit_time_with_weather()
     test_find_places()
     test_summarize_access()
+    test_temperature_match()
     test_guide_rules()
     places = load_place_map()
     test_cases = [
