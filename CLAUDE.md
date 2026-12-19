@@ -13,6 +13,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - Python, uv (pyproject.toml + uv.lock), Streamlit >= 1.67
 - LLM: Upstage Solar Mini 4.5 (`solar-mini-4-5`) via LangChain `ChatUpstage` (langchain-upstage)
 - 데이터: 서울 열린데이터광장 실시간 도시데이터 API (`citydata`)
+- RAG: Supabase pgvector(`langchain-postgres`), 임베딩 `solar-embedding-2`
 - requests, python-dotenv, pydantic
 - `pydantic`(core.py)과 `openai`(views/common.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
   langchain-upstage를 통해 설치된다
@@ -26,13 +27,20 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - 기능 2 `feature_2`: 후보 비교. `classify_condition`(Solar)이 조건의 종류(기본, 자동차, 대중교통, 교통 전체)만 고르고 `rank_places`로 순위를 Python이 계산하고,
     `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
     반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
-  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `CheckAccess`, `ComparePlaces`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
+  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `CheckAccess`, `ComparePlaces`, `SearchGuide`, `GiveAdvice`, `AskPlace`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
     `find_places`가 이름을 121곳 목록과 맞춘다. 실제 판정은 `feature_1`, `feature_2`가 한다
   - 가는 방법: `summarize_access`가 도로, 지하철, 주차, 따릉이를 요약하고 `feature_access`가 물은 항목만 Solar로 설명한다.
     `feature_1`의 네 번째 반환값도 같은 요약이다. 챗봇에서 여러 곳을 물으면
     도로·지하철은 `feature_2` 비교로 넘기고, 주차·따릉이만 물으면 한 곳씩 묻도록 안내한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
+- 챗봇은 `tool_choice="required"`로 도구를 꼭 고른다. 고르지 않아도 되게 두면 이용 안내 답이 쌓인 대화에서 앞의 답을 흉내 내어
+  문서를 찾지 않고 규칙을 지어낸다(2026-12-19 발생). 새 대화만 시험하면 드러나지 않으므로 이어진 대화로도 확인한다
+- `rag.py`: 이용 안내 문서 RAG. `search_guides`(가까운 문단 4개) → `answer_from_chunks`(Solar가 답과 근거 번호를 구조화 출력) → `feature_guide`(화면용 근거 목록).
+  근거 번호가 없으면 찾지 못한 것으로 처리한다. 고궁의 쉬는 날(`closed_day_facts`)과 나이별 무료 여부(`free_entry_answer`)는 코드가 계산한다.
+  Solar에 맡기면 맞는 문단을 찾고도 요일과 나이를 거꾸로 비교한다(2026-12-19 발생)
+- `load_guides.py`: `data/guide_*.txt`를 Supabase `outing_chunks` 테이블에 적재. 문서를 고친 뒤 다시 실행한다.
+  수업용 `chunks` 테이블과 같은 프로젝트를 쓰므로 다른 테이블은 건드리지 않는다
 - `views/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
   이름에 맞는 장소가 여럿이면 버튼으로 고르게 하고, 대화는 `chat_messages`에 저장해 메뉴를 옮겨도 유지한다
 - `views/place_detail.py`: "한 곳 자세히 보기". 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
@@ -43,10 +51,13 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `styles.py`: 모든 CSS와 공통 HTML (`inject_styles()`), 날씨 배경·비/눈 애니메이션
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
+- `data/guide_palace.txt`, `data/guide_hangang.txt`: 공식 누리집의 사실을 직접 정리한 글. 빈 줄로 나뉜 문단 하나가 청크 하나다.
+  고궁의 쉬는 날, 무료 나이, 무료 대상 문단의 위치가 바뀌면 `rag.py`의 `CLOSED_WEEKDAY`, `FREE_*` 상수도 고친다. 확인한 날은 `GUIDES`에 적는다.
+  한강공원 그늘막 기간은 해마다 공지가 바뀌므로 2027년 3월 전에 다시 확인한다
 - `test_app.py`: 기능 함수를 직접 호출해 requirements.md 테스트 입력 1, 2, 4를 판정하고 결과를 test_log.md 끝에 추가한다.
   Solar는 답변이 말한 값만 뽑고(`extract_answer_values`, 요약 데이터는 보여 주지 않음) 데이터와의 비교는 코드가 한다(`find_mismatches`).
   Solar에 예/아니요를 맡기면 근거와 결론이 어긋난다(2026-12-16 비 오는 날 발생). 판정을 고치면 일부러 틀린 답변도 넣어 "아니요"가 나오는지 확인한다.
-  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 챗봇 질문 분류 14개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 챗봇 질문 분류 24개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `requirements.md`: 기획, 체크리스트 10개, 테스트 입력 4개
 - `solar.py`: `chat` 함수. 앱은 STEP 2부터 쓰지 않지만(ChatUpstage로 대체) `test_app.py`의 값 추출이 쓰므로 지우지 않는다
 - `reference/`: 디자인 레퍼런스 이미지. .gitignore 대상, 커밋하지 않음
@@ -114,6 +125,9 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `st.metric` delta에 문자열을 주면 화살표가 어색하게 붙는다. `delta_arrow="off"`로 끈다.
 
 ## 알려진 문제 / 다음 할 일
+- RAG 다음 단계: 골든셋과 RAGAS 지표로 평가(장소 필터 전후 비교) → LangGraph로 실시간 조회와 문서 검색을 함께 실행.
+  지금은 "지금 경복궁 문 열었어? 사람 많아?"처럼 둘을 함께 물으면 한쪽에만 답한다
+- 고궁의 쉬는 날이 공휴일과 겹치는지는 확인하지 못한다
 - 혼잡도가 여유인데도 "운영 시간 확인" 문장이 붙음 → 코드에서 조건부로 붙이기
 - PAGE_STATE_KEYS 목록 관리 → 키에 페이지 접두사를 붙이고 접두사로 일괄 초기화
 - 결과 제목 `anchor=False`
@@ -137,6 +151,6 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 비가역 작업(force push, 배포 설정 변경, 파일 삭제)은 명령어만 보여 주고 직접 실행하지 않는다.
 
 ## 보안
-- 키는 `.env`(로컬), Streamlit Secrets(배포), GitHub Secrets(AI 리뷰)에만 둔다. 이름: UPSTAGE_API_KEY, SEOUL_API_KEY
+- 키는 `.env`(로컬), Streamlit Secrets(배포), GitHub Secrets(AI 리뷰)에만 둔다. 이름: UPSTAGE_API_KEY, SEOUL_API_KEY, SUPABASE_DB_URL
 - `.env.example`에는 키 이름만. `.env`는 커밋 금지, `git add` 전에 `git status` 확인
 - 키 값을 출력, 로그, 채팅에 남기지 않는다
