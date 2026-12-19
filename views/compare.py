@@ -2,7 +2,7 @@
 import streamlit as st
 
 from core import OUT_OF_SCOPE_MESSAGE, feature_2, load_places
-from views.common import render_rank_cards, run_feature
+from views.common import plain_tilde, render_rank_cards, run_feature
 from styles import render_source_badge
 
 st.title("후보 비교 추천", anchor=False)
@@ -72,7 +72,7 @@ if saved_result := st.session_state.get("feature_2_result"):
         st.info(OUT_OF_SCOPE_MESSAGE)
     else:
         render_rank_cards(comparison_result, rank_info, summaries)
-        st.info(comparison_result.conclusion)
+        st.info(plain_tilde(comparison_result.conclusion))
         with st.expander("Solar에 전달한 장소별 요약 데이터"):
             st.json(summaries)
 

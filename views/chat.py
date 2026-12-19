@@ -14,6 +14,7 @@ from core import (
 from rag import feature_guide
 from views.common import (
     call_feature,
+    plain_tilde,
     render_access_cards,
     render_guide_evidence,
     render_metric_cards,
@@ -173,7 +174,7 @@ def render_message(index, message, is_last):
             return
         if message.get("place_name"):
             st.markdown(f"**📍 {message['place_name']}**")
-        st.markdown(message["text"])
+        st.markdown(plain_tilde(message["text"]))
 
         if message.get("kind") == "check":
             render_metric_cards(message["summaries"][0], message["forecasts"], key=f"-chat-{index}")

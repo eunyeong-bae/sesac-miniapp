@@ -121,6 +121,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   챗봇은 가장 최근 조회가 장소 한 곳이고 비나 눈이 올 때만 보여 준다(`render_chat_weather`). 비교 답변에는 보여 주지 않는다.
 - 모바일 rerun으로 결과가 사라지는 문제는 `st.form` + `st.session_state`로 해결.
 - `st.markdown`은 줄바꿈 한 번을 공백으로 합친다.
+- `st.markdown`, `st.write`는 `1~2월과 11~12월`처럼 물결표가 두 번 나오면 취소선을 긋는다. 모델이 쓴 글과 문서 글은 `plain_tilde`로 감싼다.
 - 차트 x축 시각은 문자열 정렬되지 않게 datetime 기준 순서 → 범주형 한국어 라벨.
 - `st.metric` delta에 문자열을 주면 화살표가 어색하게 붙는다. `delta_arrow="off"`로 끈다.
 

@@ -4,6 +4,7 @@ import streamlit as st
 from core import feature_1, load_places
 from views.common import (
     display_value,
+    plain_tilde,
     render_access_cards,
     render_metric_cards,
     run_feature,
@@ -98,7 +99,7 @@ if saved_result := st.session_state.get("feature_1_result"):
                 else:
                     st.warning(f"{message}  \n비·눈을 피할 수 있는 시간이 없어 가장 한산한 시간을 골랐어요.")
             if today_rain := summary.get("오늘 비·눈 예보"):
-                st.caption(f"☔ 오늘 남은 시간 비·눈 예보: {today_rain}")
+                st.caption(f"☔ 오늘 남은 시간 비·눈 예보: {plain_tilde(today_rain)}")
             chart_rows = []
             previous_date = forecasts[0]["시각"].date()
             for forecast in forecasts:
@@ -163,7 +164,7 @@ if saved_result := st.session_state.get("feature_1_result"):
 
     with ai_col.container(border=True, key="glass-ai-judgment"):
         st.markdown("### 🤖 AI 판단")
-        st.write(saved_result["answer"])
+        st.write(plain_tilde(saved_result["answer"]))
         with st.expander("근거 데이터 보기"):
             st.json(summary)
 

@@ -1,5 +1,6 @@
 """페이지에서 함께 쓰는 화면 표시와 오류 안내 함수입니다."""
 import os
+import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -71,6 +72,11 @@ def display_value(value, suffix=""):
     if value in (None, "", "-", "정보없음"):
         return "정보 없음"
     return f"{value}{suffix}"
+
+
+def plain_tilde(text):
+    """물결표를 글자 그대로 보여 줍니다. "1~2월과 11~12월"처럼 두 번 나오면 Markdown이 취소선으로 바꿉니다."""
+    return re.sub(r"(?<!\\)~", r"\~", text)
 
 
 def visit_weather_text(summary):
@@ -196,7 +202,7 @@ def render_guide_evidence(evidence, key=""):
     for item in evidence:
         with st.container(border=True, key=f"glass-guide{key}-{item['문서']}-{item['문단']}"):
             st.markdown(f"**📄 근거 · {item['문서']} 문단 {item['문단']}**")
-            st.write(item["글"])
+            st.write(plain_tilde(item["글"]))
             st.caption(f"출처: [{item['출처']}]({item['주소']}) · {item['확인한 날']} 확인")
 
 
@@ -226,4 +232,4 @@ def render_rank_cards(comparison, rank_info, summaries, key=""):
                 facts.append("지하철역 정보 없음")
             if facts:
                 st.markdown(f"**{' · '.join(facts)}**")
-            st.write(comments.get(place_name) or "설명을 불러오지 못했어요")
+            st.write(plain_tilde(comments.get(place_name) or "설명을 불러오지 못했어요"))

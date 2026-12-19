@@ -249,3 +249,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-16 | 눈 테스트 버튼을 지우고 커밋해 주세요 | app.py, test_log.md | 배포 전 테스트용 버튼 제거 |
 | 2026-12-19 | 고궁·한강공원 이용 안내 문서로 RAG를 적용해 주세요 | rag.py, load_guides.py, data/guide_palace.txt, data/guide_hangang.txt, core.py, views/chat.py, views/common.py, test_app.py, test_log.md, pyproject.toml, uv.lock, .env.example, images/, CLAUDE.md, README.md | 안내 문서 30문단을 Supabase에 적재하고, 챗봇이 입장료·쉬는 날·이용 규칙 질문에 근거 문단과 함께 답하도록 추가. 쉬는 날과 나이별 무료 여부는 코드로 계산. 문서에 없으면 찾지 못했다고 안내 |
 | 2026-12-19 | "경복궁에 돗자리 펴도 돼?" 답이 맞는지 확인해 주세요 | core.py, test_app.py, test_log.md, CLAUDE.md, README.md | 틀린 답으로 확인. 이어진 대화에서 문서를 찾지 않고 지어내던 것을 도구를 반드시 고르게 바꿔 수정하고, 테스트 6개 추가 |
+| 2026-12-19 | 배포한 앱에서 "1~2월과 11~12월"에 취소선이 그어지는 문제 수정 | views/common.py, views/chat.py, views/place_detail.py, views/compare.py, CLAUDE.md | 물결표를 글자 그대로 보여 주는 plain_tilde 함수를 만들어 AI 글, 근거 문단, 비 예보에 적용 |
