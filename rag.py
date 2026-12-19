@@ -1,0 +1,258 @@
+"""고궁과 한강공원 이용 안내 문서를 적재하고, 찾은 문단을 근거로 답하는 기능입니다.
+
+- 문서는 data/guide_*.txt 이고, 빈 줄로 나뉜 문단 하나가 청크 하나입니다.
+- 벡터는 Supabase의 outing_chunks 테이블에 둡니다. 수업에서 쓰는 chunks 테이블은 건드리지 않습니다.
+- 문서를 고친 뒤에는 uv run python load_guides.py 로 다시 적재합니다.
+"""
+import os
+import re
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from langchain_core.documents import Document
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_postgres import PGEngine, PGVectorStore
+from langchain_upstage import ChatUpstage, UpstageEmbeddings
+from pydantic import BaseModel, Field
+
+from core import MAX_TOKENS, MODEL
+
+TABLE = "outing_chunks"
+EMBEDDING_MODEL = "solar-embedding-2"
+SEARCH_COUNT = 4  # 질문마다 Solar에 보여 줄 문단 수
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+# 출처와 확인한 날짜는 화면에 보여 주기만 하고 검색에는 쓰지 않습니다.
+GUIDES = {
+    "palace": {
+        "title": "고궁 관람 안내",
+        "file": "guide_palace.txt",
+        "url": "https://royal.khs.go.kr/ROYAL/contents/R702000000.do",
+        "source": "궁능유적본부",
+        "checked": "2026-12-19",
+    },
+    "hangang": {
+        "title": "한강공원 이용 안내",
+        "file": "guide_hangang.txt",
+        "url": "https://hangang.seoul.go.kr",
+        "source": "서울시 미래한강본부",
+        "checked": "2026-12-19",
+    },
+}
+
+# 요일과 나이 비교는 Solar가 자주 틀려서 코드로 계산합니다. guide_palace.txt의 쉬는 날과 요금을 고치면 여기도 고칩니다.
+WEEKDAYS = "월화수목금토일"
+CLOSED_WEEKDAY = {
+    "경복궁": "화", "종묘": "화", "칠궁": "화",
+    "창덕궁": "월", "창경궁": "월", "덕수궁": "월", "조선왕릉": "월", "숭례문": "월",
+}
+FREE_MAX_AGE = {"내국인": 24, "외국인": 18}
+FREE_MIN_AGE = 65
+FREE_ENTRY_PARAGRAPH = 10  # guide_palace.txt에서 무료 대상을 설명하는 문단 번호
+
+NOT_FOUND_MESSAGE = (
+    "안내 문서에서 답을 찾지 못했어요. 지금은 고궁과 한강공원의 이용 안내만 가지고 있어요.\n\n"
+    "고궁은 [궁능유적본부](https://royal.khs.go.kr), 한강공원은 [미래한강본부](https://hangang.seoul.go.kr)나 "
+    "120 다산콜센터, 그 밖의 장소와 맛집, 행사는 [비짓서울](https://korean.visitseoul.net)에서 확인해 주세요."
+)
+
+GUIDE_SYSTEM_PROMPT = """[역할]
+당신은 서울 고궁과 한강공원의 이용 안내 문서를 보고 질문에 답하는 도우미입니다.
+
+[배경]
+질문과 비슷한 문단을 찾아 번호와 함께 제공합니다. 비슷하기만 하고 질문의 답은 없는 문단도 섞여 있습니다.
+지금 날짜와 요일, 시각도 함께 제공합니다.
+
+[할 일]
+- "계산한 사실"이 있으면 이미 확인된 값이므로 결론을 그대로 따릅니다.
+- 제공된 문단에 적힌 내용만으로 답합니다. 알고 있는 지식을 보태지 않습니다.
+- 질문이 말한 장소와 항목을 직접 설명하는 문단만 근거로 씁니다. 다른 장소의 문단으로 답하지 않습니다.
+- 직접 답하는 문단이 없으면 found를 false로 하고 나머지는 비웁니다.
+- 계절, 요일, 나이에 따라 답이 달라지면 질문에 맞는 조건만 골라 답합니다. 질문에 때가 없으면 지금 날짜의 계절에 맞춥니다.
+- "지금"이나 "오늘"을 물으면 지금 시각이 운영 시간 안인지, 입장 마감이 지났는지도 확인합니다.
+
+[출력 형식]
+- 답은 친근한 한국어 한 문장에서 세 문장으로 씁니다. 문단 번호는 답에 쓰지 않습니다."""
+
+
+class GuideSearchError(Exception):
+    """안내 문서 데이터베이스에 연결하거나 검색하지 못했을 때 발생합니다."""
+
+
+class GuideAnswer(BaseModel):
+    # 결론을 먼저 쓰면 뒤에 쓴 근거와 어긋나기도 해서, 조건을 확인하는 칸을 맨 앞에 둡니다. 화면에는 보이지 않습니다.
+    check: str = Field(description="질문의 장소, 나이, 날짜, 시각이 문단의 어느 조건에 해당하는지 먼저 한두 문장으로 확인합니다.")
+    found: bool = Field(description="제공된 문단에 질문의 답이 직접 적혀 있으면 true, 없으면 false입니다.")
+    evidence: list[int] = Field(default_factory=list, description="답에 쓴 문단의 번호입니다. 쓰지 않은 문단은 넣지 않습니다.")
+    answer: str = Field(default="", description="check에서 확인한 조건과 같은 결론으로 쓴 답입니다. found가 false이면 비웁니다.")
+
+
+def split_paragraphs(text):
+    """빈 줄을 기준으로 글을 문단으로 나눕니다."""
+    paragraphs = re.split(r"\n\s*\n", text.replace("\r\n", "\n"))
+    return [paragraph.strip() for paragraph in paragraphs if paragraph.strip()]
+
+
+def guide_chunks():
+    """안내 문서를 문단 청크로 바꿉니다. 문단 번호는 문서마다 1부터 셉니다."""
+    chunks = []
+    for guide_id, guide in GUIDES.items():
+        text = (DATA_DIR / guide["file"]).read_text(encoding="utf-8")
+        for number, paragraph in enumerate(split_paragraphs(text), start=1):
+            chunks.append(Document(page_content=paragraph, metadata={"guide": guide_id, "paragraph": number}))
+    return chunks
+
+
+def _embeddings():
+    return UpstageEmbeddings(model=EMBEDDING_MODEL, api_key=os.getenv("UPSTAGE_API_KEY", "").strip())
+
+
+def _connect():
+    url = os.getenv("SUPABASE_DB_URL", "").strip().split("?")[0]  # 주소 끝의 옵션은 asyncpg가 읽지 못합니다
+    if not url:
+        raise GuideSearchError("안내 문서를 찾을 수 없어요. SUPABASE_DB_URL 설정을 확인해 주세요.")
+    url = re.sub(r"^postgres(ql)?(\+asyncpg)?://", "postgresql+asyncpg://", url)
+    # 무료 DB의 연결 수를 아끼고, 오래 쉬어 끊긴 연결은 다시 맺습니다.
+    return PGEngine.from_connection_string(url, pool_size=2, max_overflow=1, pool_pre_ping=True, pool_recycle=300)
+
+
+_store = None
+
+
+def get_store():
+    """처음 찾을 때 한 번만 데이터베이스에 연결합니다."""
+    global _store
+    if _store is None:
+        _store = PGVectorStore.create_sync(
+            engine=_connect(),
+            embedding_service=_embeddings(),
+            table_name=TABLE,
+            metadata_columns=["guide", "paragraph"],
+        )
+    return _store
+
+
+def chunk_id(chunk):
+    """문서와 문단 번호가 같으면 늘 같은 id를 돌려줍니다."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{TABLE}/{chunk.metadata['guide']}/{chunk.metadata['paragraph']}"))
+
+
+def search_guides(question, count=SEARCH_COUNT):
+    """질문과 가까운 문단을 (Document, 유사도) 목록으로 돌려줍니다."""
+    try:
+        results = get_store().similarity_search_with_score(question, k=count)
+    except GuideSearchError:
+        raise
+    except Exception as error:
+        # 오류 글에 접속 주소가 들어 있을 수 있어 종류만 남깁니다.
+        raise GuideSearchError(
+            f"안내 문서를 찾지 못했어요. 잠시 뒤 다시 물어봐 주세요. ({type(error).__name__})"
+        ) from None
+    return [(document, 1 - distance) for document, distance in results]
+
+
+def _day_text(question, now):
+    """지금 날짜와 시각을 알려 줍니다. 내일은 물었을 때만 넣습니다. 늘 넣으면 지금을 물어도 내일로 답하기도 합니다."""
+
+    def day(value):
+        return f"{value.year}년 {value.month}월 {value.day}일 {WEEKDAYS[value.weekday()]}요일"
+
+    text = f"지금: {day(now)} {now:%H:%M}"
+    if "내일" in question:
+        text += f"\n내일: {day(now + timedelta(days=1))}"
+    return text
+
+
+def free_entry_answer(question):
+    """나이로 고궁 무료입장이 정해지면 답을 만들고, 아니면 None을 돌려줍니다.
+
+    Solar는 계산한 결과를 넘겨도 "20살은 만 25세 미만이라 요금을 낸다"처럼 거꾸로 답해서 문장까지 코드로 정합니다.
+    """
+    # 창덕궁 후원은 무료 대상이 다르고, 장소가 고궁이 아니면 이 규칙을 쓸 수 없습니다.
+    is_palace = "고궁" in question or any(name in question for name in CLOSED_WEEKDAY)
+    if not is_palace or "후원" in question or not re.search(r"입장료|요금|얼마|무료|공짜|돈", question):
+        return None
+    visitor = "외국인" if "외국인" in question else "내국인"
+    ages = dict.fromkeys(int(age) for age in re.findall(r"(\d{1,3})\s*(?:살|세)", question))
+    is_free = {age: age <= FREE_MAX_AGE[visitor] or age >= FREE_MIN_AGE for age in ages}
+    if not any(is_free.values()):
+        return None  # 요금을 내는 나이면 금액은 문단에서 찾아 답합니다
+    sentences = [
+        f"{age}살 {visitor}은 " + ("고궁에 무료로 들어갈 수 있어요." if free else "입장료를 내야 해요.")
+        for age, free in is_free.items()
+    ]
+    return " ".join(sentences) + f" 만 {FREE_MAX_AGE[visitor]}세 이하와 만 {FREE_MIN_AGE}세 이상이 무료이고, 나이를 확인할 수 있는 신분증이 필요해요."
+
+
+def closed_day_facts(question, now):
+    """고궁이 그날 쉬는지 계산해 문장 목록으로 돌려줍니다. 공휴일은 알 수 없어 따로 알립니다."""
+    facts = []
+    if re.search(r"오늘|지금|내일|열어|여나|여는", question):
+        name, day = ("내일", now + timedelta(days=1)) if "내일" in question else ("오늘", now)
+        weekday = WEEKDAYS[day.weekday()]
+        for palace, closed in CLOSED_WEEKDAY.items():
+            if palace in question:
+                state = "쉬는 날입니다(공휴일이면 엽니다)" if weekday == closed else "쉬는 요일이 아닙니다"
+                facts.append(f"{name}은 {weekday}요일이라 {palace}은(는) {state}.")
+    return facts
+
+
+def answer_from_chunks(question, documents, now=None):
+    """문단만 근거로 답하고 (답, 근거 문단)을 돌려줍니다. 근거가 없으면 (None, [])입니다."""
+    now = now or datetime.now(ZoneInfo("Asia/Seoul"))
+    context = "\n\n".join(
+        f"[문단 {number}] {GUIDES[document.metadata['guide']]['title']}\n{document.page_content}"
+        for number, document in enumerate(documents, start=1)
+    )
+    facts = closed_day_facts(question, now)
+    fact_text = "계산한 사실:\n" + "\n".join(f"- {fact}" for fact in facts) + "\n\n" if facts else ""
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=0,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    result = model.with_structured_output(GuideAnswer).invoke([
+        SystemMessage(content=GUIDE_SYSTEM_PROMPT),
+        HumanMessage(content=f"{_day_text(question, now)}\n\n{fact_text}{context}\n\n질문: {question}"),
+    ])
+    # 근거 번호가 없거나 틀리면 답을 믿을 수 없으므로 찾지 못한 것으로 봅니다.
+    if result is None or not result.found or not result.answer.strip():
+        return None, []
+    numbers = [number for number in dict.fromkeys(result.evidence) if 1 <= number <= len(documents)]
+    if not numbers:
+        return None, []
+    return result.answer.strip(), [documents[number - 1] for number in numbers]
+
+
+def feature_guide(query, user_text=""):
+    """안내 문서에서 답과 근거 문단을 찾습니다. 찾지 못하면 확인할 곳을 안내하고 근거는 비웁니다.
+
+    query는 앞 대화의 장소까지 채운 검색 문장이고, user_text는 사용자가 쓴 말입니다.
+    검색 문장을 만들 때 "지금"이나 나이가 빠질 수 있어 답할 때는 둘 다 봅니다.
+    """
+    question = query if user_text in ("", query) else f"{query} (사용자가 쓴 말: {user_text})"
+    answer = free_entry_answer(question)
+    if answer:
+        evidence = [
+            chunk for chunk in guide_chunks()
+            if chunk.metadata == {"guide": "palace", "paragraph": FREE_ENTRY_PARAGRAPH}
+        ]
+    else:
+        documents = [document for document, _ in search_guides(query)]
+        answer, evidence = answer_from_chunks(question, documents)
+    if answer is None:
+        return NOT_FOUND_MESSAGE, []
+    return answer, [
+        {
+            "문서": GUIDES[document.metadata["guide"]]["title"],
+            "문단": document.metadata["paragraph"],
+            "글": document.page_content,
+            "출처": GUIDES[document.metadata["guide"]]["source"],
+            "주소": GUIDES[document.metadata["guide"]]["url"],
+            "확인한 날": GUIDES[document.metadata["guide"]]["checked"],
+        }
+        for document in evidence
+    ]
