@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 import core
+import rag
 from solar import chat
 
 
@@ -315,6 +316,16 @@ def test_summarize_access():
     assert not any(core.has_access_info(empty, topic) for topic in core.ACCESS_TOPICS)
 
 
+# 이용 안내 답이 쌓인 대화입니다. 이때 모델이 앞의 답을 흉내 내어 문서를 찾지 않고 규칙을 지어낸 적이 있습니다.
+GUIDE_HISTORY = [
+    {"role": "user", "text": "경복궁은 무슨 요일에 쉬어?"},
+    {"role": "assistant", "text": "경복궁은 매주 화요일에 쉽니다."},
+    {"role": "user", "text": "12월에 한강공원에 텐트 쳐도 돼?"},
+    {"role": "assistant", "text": "12월에는 한강공원에 텐트를 칠 수 없어요."},
+    {"role": "user", "text": "20살인데 경복궁 입장료 내야 해?"},
+    {"role": "assistant", "text": "20살 내국인은 고궁에 무료로 들어갈 수 있어요."},
+]
+
 CHAT_CASES = [
     {"name": "한 곳 질문", "text": "지금 경복궁 가도 괜찮아?", "action": "check", "places": ["경복궁"]},
     {"name": "비교 질문", "text": "홍대랑 성수 중에 어디가 덜 붐벼?", "action": "compare", "places": ["홍대", "성수"]},
@@ -346,7 +357,26 @@ CHAT_CASES = [
     {"name": "주차 질문", "text": "경복궁 주차비 얼마야?", "action": "access", "places": ["경복궁"]},
     {"name": "장소 없는 주차 질문", "text": "주차돼?", "action": "reply"},
     {"name": "교통 질문", "text": "강남역 지금 길 막혀?", "action": "access", "places": ["강남역"]},
-    {"name": "데이터에 없는 정보", "text": "경복궁 입장료 얼마야?", "action": "missing_info"},
+    {"name": "입장료 질문", "text": "경복궁 입장료 얼마야?", "action": "guide"},
+    {"name": "쉬는 날 질문", "text": "경복궁은 무슨 요일에 쉬어?", "action": "guide"},
+    {"name": "이용 규칙 질문", "text": "12월에 한강공원에 텐트 쳐도 돼?", "action": "guide"},
+    {"name": "문서에 없는 질문", "text": "경복궁 근처 맛집 알려줘", "action": "guide"},
+    {
+        "name": "이어지는 이용 안내 질문",
+        "before": [
+            {"role": "user", "text": "지금 덕수궁 가도 괜찮아?"},
+            {"role": "assistant", "text": "지금 덕수궁은 나들이 가기 좋은 편이에요."},
+        ],
+        "text": "거기 강아지 데려가도 돼?",
+        "action": "guide",
+        "query_has": "덕수궁",
+    },
+    {"name": "안내 답 뒤의 규칙 질문", "before": GUIDE_HISTORY, "text": "경복궁에 돗자리 펴도 돼?", "action": "guide", "query_has": "돗자리"},
+    {"name": "안내 답 뒤의 음식 질문", "before": GUIDE_HISTORY, "text": "경복궁에서 도시락 먹어도 돼?", "action": "guide"},
+    {"name": "안내 답 뒤의 실시간 질문", "before": GUIDE_HISTORY, "text": "지금 경복궁 사람 많아?", "action": "check", "places": ["경복궁"]},
+    {"name": "한강만 말한 규칙 질문", "text": "한강에서 술 마셔도 돼?", "action": "guide"},
+    {"name": "장소 없는 이용 안내 질문", "text": "한복 빌려 입고 가면 공짜야?", "action": "guide"},
+    {"name": "버스 도착 질문", "text": "경복궁 가는 버스 언제 와?", "action": "missing_info"},
     {"name": "주제와 다른 질문", "text": "오늘 오를 주식 추천해 줘", "action": "out_of_scope"},
 ]
 
@@ -377,8 +407,62 @@ def run_chat_case(case):
         route = core.route_question(history, case.get("known", []))
     except Exception as exception:
         return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
-    matched = route["action"] == case["action"] and set(route.get("places", [])) == set(case.get("places", []))
-    return "예" if matched else "아니요", f"고른 기능: {route['action']}, 장소: {route.get('places', [])}"
+    matched = (
+        route["action"] == case["action"]
+        and set(route.get("places", [])) == set(case.get("places", []))
+        and case.get("query_has", "") in route.get("query", "")
+    )
+    detail = f"검색 문장: {route['query']}" if route["action"] == "guide" else f"장소: {route.get('places', [])}"
+    return "예" if matched else "아니요", f"고른 기능: {route['action']}, {detail}"
+
+
+# 날짜에 따라 답이 달라지므로 지금 시각을 정해 두고 확인합니다. evidence가 비면 찾지 못했다고 해야 맞습니다.
+GUIDE_CASES = [
+    {"text": "경복궁은 무슨 요일에 쉬어?", "evidence": ("palace", 1), "has": "화요일"},
+    {"text": "12월에 한강공원에 텐트 쳐도 돼?", "evidence": ("hangang", 1), "has": "없"},
+    {"text": "경복궁 입장료 얼마야?", "evidence": ("palace", 8), "has": "3,000원"},
+    {"text": "덕수궁에 강아지 데려가도 돼?", "evidence": ("palace", 13), "has": "없"},
+    {"text": "경복궁에 돗자리 펴도 돼?", "evidence": ("palace", 14), "has": "없"},
+    {"text": "오늘 경복궁 열어?", "now": datetime(2026, 12, 22, 10), "evidence": ("palace", 1), "has": "쉬는"},
+    {"text": "내일 창덕궁 열어?", "now": datetime(2026, 12, 20, 14), "evidence": ("palace", 1), "has": "쉬는"},
+    {"text": "경복궁 근처 맛집 알려줘", "evidence": None},
+    {"text": "서울숲에 강아지 데려가도 돼?", "evidence": None},
+    {"text": "국립중앙박물관 입장료 얼마야?", "evidence": None},
+]
+
+
+def run_guide_case(case):
+    """안내 문서에서 맞는 문단을 근거로 답하는지, 문서에 없으면 찾지 못했다고 하는지 코드로 판정합니다."""
+    try:
+        documents = [document for document, _ in rag.search_guides(case["text"])]
+        answer, evidence = rag.answer_from_chunks(case["text"], documents, case.get("now"))
+    except Exception as exception:
+        return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
+    used = [(document.metadata["guide"], document.metadata["paragraph"]) for document in evidence]
+    if case["evidence"] is None:
+        return "예" if answer is None else "아니요", f"답: {answer or '찾지 못함'}"
+    matched = answer is not None and case["evidence"] in used and case["has"] in answer
+    return "예" if matched else "아니요", f"근거: {used}, 답: {answer or '찾지 못함'}"
+
+
+def test_guide_rules():
+    """나이와 쉬는 날을 코드가 바르게 계산하는지 확인합니다."""
+    assert "20살 내국인은 고궁에 무료로" in rag.free_entry_answer("20살인데 경복궁 입장료 내야 해?")
+    assert "20살 외국인" not in (rag.free_entry_answer("20살 외국인 친구 경복궁 입장료 얼마야?") or "")
+    both = rag.free_entry_answer("70살 어머니랑 30살인 나, 덕수궁 입장료 얼마야?")
+    assert "70살 내국인은 고궁에 무료로" in both and "30살 내국인은 입장료를 내야" in both
+    for question in ("30살인데 창덕궁 얼마야?", "20살인데 창덕궁 후원 얼마야?", "20살인데 서울랜드 입장료 얼마야?", "경복궁 입장료 얼마야?"):
+        assert rag.free_entry_answer(question) is None
+
+    tuesday, sunday = datetime(2026, 12, 22), datetime(2026, 12, 20)
+    assert "쉬는 날입니다" in rag.closed_day_facts("오늘 경복궁 열어?", tuesday)[0]
+    assert "쉬는 요일이 아닙니다" in rag.closed_day_facts("오늘 덕수궁 열어?", tuesday)[0]
+    assert "쉬는 날입니다" in rag.closed_day_facts("내일 창덕궁 열어?", sunday)[0]
+    assert rag.closed_day_facts("경복궁 입장료 얼마야?", tuesday) == []
+
+    chunks = {(chunk.metadata["guide"], chunk.metadata["paragraph"]): chunk.page_content for chunk in rag.guide_chunks()}
+    assert chunks["palace", rag.FREE_ENTRY_PARAGRAPH].startswith("고궁에 무료로 들어갈 수 있는 사람")
+    assert len({rag.chunk_id(chunk) for chunk in rag.guide_chunks()}) == len(chunks)
 
 
 def run_case(places, test_case):
@@ -425,6 +509,7 @@ def main():
     test_visit_time_with_weather()
     test_find_places()
     test_summarize_access()
+    test_guide_rules()
     places = load_place_map()
     test_cases = [
         {
@@ -465,6 +550,9 @@ def main():
     for index, case in enumerate(CHAT_CASES, start=1):
         verdict, reason = run_chat_case(case)
         rows.append((f"챗봇 {index}", case["name"], verdict, reason))
+    for index, case in enumerate(GUIDE_CASES, start=1):
+        verdict, reason = run_guide_case(case)
+        rows.append((f"안내 {index}", case["text"], verdict, reason))
     for index, case in enumerate(CONDITION_CASES, start=1):
         verdict, reason = run_condition_case(case)
         rows.append((f"조건 {index}", case["text"], verdict, reason))

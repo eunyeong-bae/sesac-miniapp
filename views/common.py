@@ -9,6 +9,7 @@ from langchain_core.exceptions import LangChainException
 from openai import APIError
 
 from core import ACCESS_TOPICS, KEY_HELP, SeoulAPIError, has_access_info
+from rag import GuideSearchError
 
 def weather_theme(summary):
     """강수 형태와 예보 하늘 상태로 배너 테마를 정합니다."""
@@ -40,16 +41,16 @@ def error_text(error):
     return "Solar 에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 누릅니다."
 
 
-def call_feature(feature, *inputs):
+def call_feature(feature, *inputs, spinner="실시간 데이터와 나들이 판단을 확인하고 있습니다"):
     """키를 확인하고 기능 함수를 호출해 (결과, 오류 안내)를 돌려줍니다. 성공하면 오류 안내가 None입니다."""
     if not os.getenv("SEOUL_API_KEY"):
         return None, "서울시 API 키가 없어 실시간 데이터를 조회하지 않았습니다. " + KEY_HELP
     if not os.getenv("UPSTAGE_API_KEY"):
         return None, "Solar API 키가 없어 판단을 요청하지 않았습니다. " + KEY_HELP
     try:
-        with st.spinner("실시간 데이터와 나들이 판단을 확인하고 있습니다"):
+        with st.spinner(spinner):
             return feature(*inputs), None
-    except SeoulAPIError as error:
+    except (SeoulAPIError, GuideSearchError) as error:
         return None, str(error)
     except (KeyError, IndexError, ValueError):  # 답이 예상과 다른 모양일 때
         return None, "Solar 가 예상과 다른 응답을 돌려줬습니다. 잠시 뒤 다시 누릅니다."
@@ -188,6 +189,15 @@ def render_access_cards(access, key=""):
                     render(access[topic])
                 else:
                     st.caption("이 장소에는 제공되는 정보가 없어요.")
+
+
+def render_guide_evidence(evidence, key=""):
+    """답에 쓴 안내 문서의 문단 번호와 글, 출처를 카드로 보여 줍니다."""
+    for item in evidence:
+        with st.container(border=True, key=f"glass-guide{key}-{item['문서']}-{item['문단']}"):
+            st.markdown(f"**📄 근거 · {item['문서']} 문단 {item['문단']}**")
+            st.write(item["글"])
+            st.caption(f"출처: [{item['출처']}]({item['주소']}) · {item['확인한 날']} 확인")
 
 
 def render_rank_cards(comparison, rank_info, summaries, key=""):

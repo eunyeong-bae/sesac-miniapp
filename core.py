@@ -77,24 +77,28 @@ CHAT_SYSTEM_PROMPT = """[역할]
 
 [배경]
 도구는 서울 주요 장소의 실시간 혼잡도, 날씨, 미세먼지, 오늘의 혼잡 예측과 시간별 날씨 예보, 도로 상황, 지하철, 주차장, 따릉이를 조회합니다.
+SearchGuide는 이용 안내 문서를 검색합니다. 문서에 답이 있는지는 검색해야 알 수 있습니다.
 당신은 도구 없이는 장소의 현재 상황을 알 수 없습니다. 이미 조회한 데이터가 있으면 아래에 함께 제공됩니다.
 
 [할 일]
-- 장소 한 곳의 상황이나 방문 시간을 물으면 CheckPlace를 씁니다. 저녁에 비가 오는지처럼 오늘의 날씨 예보를 물을 때도 씁니다.
+- 장소 한 곳의 상황이나 방문 시간을 묻거나, 오늘이나 지금 가도 되는지 물으면 CheckPlace를 씁니다. 저녁에 비가 오는지처럼 오늘의 날씨 예보를 물을 때도 씁니다.
 - 가는 방법, 차가 막히는지, 주차와 주차 요금, 지하철, 따릉이를 물으면 CheckAccess를 씁니다. 장소를 말하지 않았으면 앞 대화의 장소를 씁니다. 두 곳의 주차나 교통을 견주면 ComparePlaces 대신 CheckAccess를 장소마다 씁니다.
 - 장소 두 곳 이상을 견주면 ComparePlaces를 씁니다. 앞 대화에 나온 장소를 가리키면 그 장소도 넣습니다.
-- 입장료, 운영 시간, 버스 도착 시간, 맛집, 행사, 역사, 내일 이후의 날씨나 혼잡도를 물으면 장소를 말했더라도 MissingInfo를 씁니다. 지금의 날씨, 미세먼지, 혼잡도에는 쓰지 않습니다.
+- 입장료와 할인, 운영 시간, 쉬는 날, 문을 여는지, 예매, 반려동물, 텐트, 돗자리, 음식, 술, 취사, 자전거 대여점, 과태료, 맛집, 행사, 역사를 물으면 장소를 말했더라도 SearchGuide를 씁니다. 답을 모른다고 되묻지 않습니다.
+- 버스 도착 시간, 내일 이후의 날씨나 혼잡도를 물으면 MissingInfo를 씁니다. 지금의 날씨, 미세먼지, 혼잡도에는 쓰지 않습니다.
 - 나들이와 전혀 관계없는 질문(주식, 코딩 등)이나 서울 밖 장소를 물을 때만 OutOfScope를 씁니다.
-- 이미 조회한 장소에 대해 옷차림, 우산, 마스크, 아이 동반처럼 날씨나 혼잡도로 조언할 수 있는 질문을 하면 도구 없이 그 데이터만 근거로 답합니다.
-- "서울 지금 비 와?"처럼 장소를 말하지 않고 날씨, 미세먼지, 혼잡도, 추천, 주차, 지하철, 따릉이를 물으면 도구 없이 어느 장소인지 되묻습니다.
+- 이미 조회한 장소에 대해 옷차림, 우산, 마스크, 아이 동반처럼 날씨나 혼잡도로 조언할 수 있는 질문을 하면 GiveAdvice를 씁니다. 해도 되는지, 가지고 들어가도 되는지 같은 규칙 질문에는 쓰지 않습니다.
+- "서울 지금 비 와?"처럼 장소를 말하지 않고 날씨, 미세먼지, 혼잡도, 추천, 주차, 지하철, 따릉이를 물으면 AskPlace를 씁니다.
+- 앞 대화에서 비슷한 질문에 답했더라도 새 질문마다 도구를 다시 고릅니다.
 
 [출력 형식]
-- 도구 없이 답할 때는 한국어 한두 문장으로 씁니다."""
+- 항상 도구를 고릅니다. 직접 답을 쓰지 않습니다."""
 
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 어려워요. 가고 싶은 서울 장소를 알려 주시면 지금 가기 좋은지 확인해 드릴게요."
-CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 오늘 날씨와 예보, 미세먼지, 추천 방문 시간과 가는 방법(도로, 지하철, 주차, 따릉이)을 알려 드릴 수 있어요."
+CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 오늘 날씨와 예보, 미세먼지, 추천 방문 시간, 가는 방법(도로, 지하철, 주차, 따릉이)과 고궁·한강공원 이용 안내를 알려 드릴 수 있어요."
 FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 데이터는 오늘 것만 안내합니다
+LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
 TODAY_PATTERN = re.compile(r"오늘|지금")
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
@@ -173,10 +177,26 @@ class OutOfScope(BaseModel):
     """나들이와 전혀 관계없는 질문이거나 서울 밖 장소를 물을 때 씁니다."""
 
 
-class MissingInfo(BaseModel):
-    """입장료, 운영 시간, 버스 도착 시간, 맛집, 행사, 역사, 내일 이후의 상황을 물을 때 씁니다. 옷차림, 마스크, 아이 동반 조언에는 쓰지 않습니다."""
+class AskPlace(BaseModel):
+    """장소를 말하지 않고 지금의 날씨, 혼잡도, 추천, 주차, 교통을 물을 때만 씁니다. 예: 서울 지금 비 와?, 어디 가면 좋을까?, 주차돼? 한복, 입장료, 반려동물 같은 이용 안내는 장소가 없어도 SearchGuide를 씁니다."""
 
-    topic: str = Field(description="사용자가 물은 정보를 짧은 명사로 씁니다. 예: 입장료, 운영 시간, 맛집, 행사")
+
+class GiveAdvice(BaseModel):
+    """이미 조회한 장소의 날씨나 혼잡도로 옷차림, 우산, 마스크, 아이 동반을 조언합니다. 이용 규칙, 요금, 운영 시간에는 쓰지 않습니다."""
+
+    answer: str = Field(description="이미 조회한 데이터만 근거로 쓴 한국어 한두 문장의 조언입니다.")
+
+
+class SearchGuide(BaseModel):
+    """이용 안내 문서를 검색합니다. 입장료, 할인, 운영 시간, 쉬는 날, 예매, 반려동물, 텐트, 돗자리, 음식, 자전거 대여점, 과태료, 맛집, 행사, 역사 질문에 씁니다. 주차비와 주차장은 CheckAccess, 가도 되는지와 가기 좋은지는 CheckPlace를 씁니다."""
+
+    query: str = Field(description="검색할 질문입니다. 앞 대화의 장소를 가리키면 장소 이름을 채우고, 사용자가 말한 나이, 날짜, 계절, '지금', '오늘', '내일'은 빼지 않습니다.")
+
+
+class MissingInfo(BaseModel):
+    """버스 도착 시간, 내일 이후의 날씨나 혼잡도를 물을 때 씁니다. 옷차림, 마스크, 아이 동반 조언에는 쓰지 않습니다."""
+
+    topic: str = Field(description="사용자가 물은 정보를 짧은 명사로 씁니다. 예: 버스 도착 시간, 내일 날씨")
 
 
 def load_places():
@@ -718,7 +738,7 @@ def route_question(history, known_summaries=()):
     """대화를 보고 할 일을 고릅니다. 장소 상황은 답하지 않고 어떤 기능을 쓸지만 정합니다.
 
     history는 {"role": "user" 또는 "assistant", "text": 글} 목록입니다.
-    action은 check, access, compare, missing_info, out_of_scope, reply 중 하나입니다.
+    action은 check, access, compare, guide, missing_info, out_of_scope, reply 중 하나입니다.
     """
     system = CHAT_SYSTEM_PROMPT
     if known_summaries:
@@ -734,7 +754,12 @@ def route_question(history, known_summaries=()):
         max_tokens=MAX_TOKENS,
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
-    response = model.bind_tools([CheckPlace, CheckAccess, ComparePlaces, MissingInfo, OutOfScope]).invoke(messages)
+    # 도구를 꼭 고르게 합니다. 그러지 않으면 앞 대화의 답을 흉내 내어, 문서를 찾지 않고 규칙을 지어냅니다.
+    tools = [CheckPlace, CheckAccess, ComparePlaces, SearchGuide, GiveAdvice, AskPlace, MissingInfo, OutOfScope]
+    # 주차와 따릉이는 실시간 데이터에 있는데 "주차비"를 이용 요금으로 보고 문서를 찾기도 해서 도구에서 뺍니다.
+    if LIVE_ACCESS_PATTERN.search(history[-1]["text"]):
+        tools.remove(SearchGuide)
+    response = model.bind_tools(tools, tool_choice="required").invoke(messages)
 
     # 주차나 교통을 물으면 다른 도구보다 먼저 처리합니다.
     access_calls = [CheckAccess(**call["args"]) for call in response.tool_calls if call["name"] == "CheckAccess"]
@@ -746,6 +771,15 @@ def route_question(history, known_summaries=()):
             "action": "access",
             "places": places,
             "topics": list(dict.fromkeys(topic for call in access_calls for topic in call.topics)),
+        }
+
+    # 이용 안내와 실시간 상황을 함께 물으면 이용 안내에 먼저 답하고, 화면에서 나머지를 따로 묻도록 알립니다.
+    guide_queries = [SearchGuide(**call["args"]).query.strip() for call in response.tool_calls if call["name"] == "SearchGuide"]
+    if any(guide_queries):
+        return {
+            "action": "guide",
+            "query": " ".join(dict.fromkeys(query for query in guide_queries if query)),
+            "has_live_question": any(call["name"] in ("CheckPlace", "ComparePlaces") for call in response.tool_calls),
         }
 
     names = []
@@ -776,4 +810,8 @@ def route_question(history, known_summaries=()):
             return {"action": "missing_info", "topic": topic}
     if any(call["name"] == "OutOfScope" for call in response.tool_calls):
         return {"action": "out_of_scope"}
-    return {"action": "reply", "text": str(response.content).strip() or CHAT_ASK_PLACE_MESSAGE}
+    # 조회한 데이터가 있을 때만 모델이 쓴 조언을 보여 줍니다. 근거 없이 쓴 글은 화면에 내보내지 않습니다.
+    advice = [GiveAdvice(**call["args"]).answer.strip() for call in response.tool_calls if call["name"] == "GiveAdvice"]
+    if known_summaries and any(advice):
+        return {"action": "reply", "text": advice[0]}
+    return {"action": "reply", "text": CHAT_ASK_PLACE_MESSAGE}

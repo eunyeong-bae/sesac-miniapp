@@ -11,9 +11,11 @@ from core import (
     load_places,
     route_question,
 )
+from rag import feature_guide
 from views.common import (
     call_feature,
     render_access_cards,
+    render_guide_evidence,
     render_metric_cards,
     render_rank_cards,
     weather_theme,
@@ -25,6 +27,7 @@ EXAMPLE_QUESTIONS = (
     "서울숲이랑 북촌 중 어디가 덜 붐벼?",
     "여의도한강공원은 몇 시에 가면 좋아?",
     "경복궁에 차 가져가도 돼?",
+    "한강공원에 텐트 쳐도 돼?",
 )
 MAX_COMPARE = 3
 
@@ -64,6 +67,18 @@ def answer_access(place, topics, question):
     return reply(answer, kind="access", place_name=place["name"], access=access)
 
 
+def answer_guide(route, question):
+    result, error = call_feature(
+        feature_guide, route["query"], question, spinner="이용 안내 문서를 찾고 있습니다"
+    )
+    if error:
+        return reply(error, is_error=True)
+    answer, evidence = result
+    if route["has_live_question"]:
+        answer += "\n\n지금 혼잡도와 날씨는 \"지금 경복궁 가도 괜찮아?\"처럼 따로 물어봐 주세요."
+    return reply(answer, kind="guide", evidence=evidence)
+
+
 def answer_compare(selected, condition):
     result, error = call_feature(feature_2, selected, condition)
     if error:
@@ -99,6 +114,8 @@ def answer_task(task, places):
         return reply(CHAT_OUT_OF_SCOPE_MESSAGE)
     if route["action"] == "missing_info":
         return reply(f"{route['topic']} {CHAT_MISSING_INFO_MESSAGE}".strip())
+    if route["action"] == "guide":
+        return answer_guide(route, task["question"])
     if route["action"] == "reply":
         return reply(route["text"])
 
@@ -166,6 +183,8 @@ def render_message(index, message, is_last):
             render_access_cards(message["access"], key=f"-chat-{index}")
             with st.expander("근거 데이터 보기"):
                 st.json(message["access"])
+        elif message.get("kind") == "guide":
+            render_guide_evidence(message["evidence"], key=f"-chat-{index}")
         elif message.get("kind") == "compare":
             if message["failures"]:
                 st.warning(f"데이터를 불러오지 못한 장소: {', '.join(message['failures'])}")
@@ -185,7 +204,7 @@ def render_message(index, message, is_last):
 
 
 st.title("서울, 지금 어디로 갈까요?", anchor=False)
-st.write("가고 싶은 장소를 편하게 물어보세요. 실시간 혼잡도, 날씨, 가는 방법을 확인해 답해 드려요.")
+st.write("가고 싶은 장소를 편하게 물어보세요. 실시간 혼잡도, 날씨, 가는 방법과 고궁·한강공원 이용 안내를 확인해 답해 드려요.")
 
 try:
     all_places = load_places()
