@@ -48,6 +48,7 @@ CLOSED_WEEKDAY = {
     "경복궁": "화", "종묘": "화", "칠궁": "화",
     "창덕궁": "월", "창경궁": "월", "덕수궁": "월", "조선왕릉": "월", "숭례문": "월",
 }
+PALACE_NAMES = ("경복궁", "창덕궁", "창경궁", "덕수궁", "종묘")
 FREE_MAX_AGE = {"내국인": 24, "외국인": 18}
 FREE_MIN_AGE = 65
 FREE_ENTRY_PARAGRAPH = 10  # guide_palace.txt에서 무료 대상을 설명하는 문단 번호
@@ -103,6 +104,17 @@ def guide_chunks():
         for number, paragraph in enumerate(split_paragraphs(text), start=1):
             chunks.append(Document(page_content=paragraph, metadata={"guide": guide_id, "paragraph": number}))
     return chunks
+
+
+def search_text(chunk):
+    """벡터를 만들 때 쓸 글입니다. 고궁 공통 규칙에는 궁 이름을 붙입니다. 화면과 Solar에는 원래 문단을 씁니다.
+
+    "고궁"이라고만 적힌 문단은 "경복궁 돗자리"를 물으면 경복궁이 적힌 다른 문단에 밀립니다.
+    """
+    text = chunk.page_content
+    if chunk.metadata["guide"] == "palace" and not any(name in text[:60] for name in PALACE_NAMES):
+        return f"({', '.join(PALACE_NAMES)} 공통) {text}"
+    return text
 
 
 def _embeddings():
@@ -227,11 +239,12 @@ def answer_from_chunks(question, documents, now=None):
     return result.answer.strip(), [documents[number - 1] for number in numbers]
 
 
-def feature_guide(query, user_text=""):
+def feature_guide(query, user_text="", now=None):
     """안내 문서에서 답과 근거 문단을 찾습니다. 찾지 못하면 확인할 곳을 안내하고 근거는 비웁니다.
 
     query는 앞 대화의 장소까지 채운 검색 문장이고, user_text는 사용자가 쓴 말입니다.
     검색 문장을 만들 때 "지금"이나 나이가 빠질 수 있어 답할 때는 둘 다 봅니다.
+    now는 평가에서 시각을 고정할 때만 넘깁니다.
     """
     question = query if user_text in ("", query) else f"{query} (사용자가 쓴 말: {user_text})"
     answer = free_entry_answer(question)
@@ -242,7 +255,7 @@ def feature_guide(query, user_text=""):
         ]
     else:
         documents = [document for document, _ in search_guides(query)]
-        answer, evidence = answer_from_chunks(question, documents)
+        answer, evidence = answer_from_chunks(question, documents, now)
     if answer is None:
         return NOT_FOUND_MESSAGE, []
     return answer, [

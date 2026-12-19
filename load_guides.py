@@ -32,10 +32,18 @@ def main():
     prepare_table(rag._connect(), len(rag._embeddings().embed_query("크기 확인")))
     store = rag.get_store()
     for guide_id, guide in rag.GUIDES.items():
+        # 벡터는 궁 이름을 붙인 글로 만들고, 테이블에는 원래 문단을 넣습니다.
+        # 지운 뒤에 만들다 실패하면 앱이 빈 테이블을 찾게 되므로 벡터를 먼저 만듭니다.
+        guide_chunks = [chunk for chunk in chunks if chunk.metadata["guide"] == guide_id]
+        vectors = rag._embeddings().embed_documents([rag.search_text(chunk) for chunk in guide_chunks])
         # 문단 수가 줄어도 옛 문단이 남지 않게 그 문서의 행을 지우고 넣습니다.
         store.delete(filter={"guide": guide_id})
-        guide_chunks = [chunk for chunk in chunks if chunk.metadata["guide"] == guide_id]
-        store.add_documents(guide_chunks, ids=[rag.chunk_id(chunk) for chunk in guide_chunks])
+        store.add_embeddings(
+            texts=[chunk.page_content for chunk in guide_chunks],
+            embeddings=vectors,
+            metadatas=[chunk.metadata for chunk in guide_chunks],
+            ids=[rag.chunk_id(chunk) for chunk in guide_chunks],
+        )
         print(f"{guide['title']}: {len(guide_chunks)}개")
     print(f"모두 {len(chunks)}개를 {rag.TABLE} 테이블에 적재했습니다")
 
