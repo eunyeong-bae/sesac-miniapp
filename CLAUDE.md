@@ -37,10 +37,12 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 챗봇은 `tool_choice="required"`로 도구를 꼭 고른다. 고르지 않아도 되게 두면 이용 안내 답이 쌓인 대화에서 앞의 답을 흉내 내어
   문서를 찾지 않고 규칙을 지어낸다(2026-12-19 발생). 새 대화만 시험하면 드러나지 않으므로 이어진 대화로도 확인한다
 - `rag.py`: 이용 안내 문서 RAG. `search_guides`(가까운 문단 4개) → `answer_from_chunks`(Solar가 답과 근거 번호를 구조화 출력) → `feature_guide`(화면용 근거 목록).
-  근거 번호가 없으면 찾지 못한 것으로 처리한다. 고궁의 쉬는 날(`closed_day_facts`)과 나이별 무료 여부(`free_entry_answer`)는 코드가 계산한다.
+  근거 번호가 없으면 찾지 못한 것으로 처리한다. 고궁의 쉬는 날(`closed_day_facts`), 나이별 무료 여부(`free_entry_answer`), 후원이나 여러 궁의 요금 합계(`total_fee_answer`)는 코드가 계산한다.
   Solar에 맡기면 맞는 문단을 찾고도 요일과 나이를 거꾸로 비교한다(2026-12-19 발생)
 - 고궁 공통 규칙 문단은 벡터를 만들 때만 `search_text`로 궁 이름을 붙인다. "고궁"이라고만 적힌 문단이 "경복궁 돗자리" 검색에서 밀리기 때문이다.
   테이블과 화면에는 원래 문단을 둔다
+- 요금 합계: "4대궁", "다섯 곳"은 `asked_palaces`가 궁 이름으로 푼다. 코드가 계산하지 못한 질문은 `remove_unknown_amounts`가 문서에 없는 금액이 든
+  문장을 뺀다. Solar가 3,000+3,000+1,000×3을 10,000원이라고 답했다(2026-12-19 발생)
 - `load_guides.py`: `data/guide_*.txt`를 Supabase `outing_chunks` 테이블에 적재. 문서를 고친 뒤 다시 실행한다.
   수업용 `chunks` 테이블과 같은 프로젝트를 쓰므로 다른 테이블은 건드리지 않는다
 - `views/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
@@ -54,7 +56,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
 - `data/guide_palace.txt`, `data/guide_hangang.txt`: 공식 누리집의 사실을 직접 정리한 글. 빈 줄로 나뉜 문단 하나가 청크 하나다.
-  고궁의 쉬는 날, 무료 나이, 무료 대상 문단의 위치가 바뀌면 `rag.py`의 `CLOSED_WEEKDAY`, `FREE_*` 상수도 고친다. 확인한 날은 `GUIDES`에 적는다.
+  고궁의 쉬는 날, 무료 나이, 요금이나 그 문단의 위치가 바뀌면 `rag.py`의 `CLOSED_WEEKDAY`, `FREE_*`, `*_FEE*`, `*_PARAGRAPH` 상수도 고친다. 확인한 날은 `GUIDES`에 적는다.
   한강공원 그늘막 기간은 해마다 공지가 바뀌므로 2027년 3월 전에 다시 확인한다
 - `test_app.py`: 기능 함수를 직접 호출해 requirements.md 테스트 입력 1, 2, 4를 판정하고 결과를 test_log.md 끝에 추가한다.
   Solar는 답변이 말한 값만 뽑고(`extract_answer_values`, 요약 데이터는 보여 주지 않음) 데이터와의 비교는 코드가 한다(`find_mismatches`).
@@ -135,7 +137,6 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `st.metric` delta에 문자열을 주면 화살표가 어색하게 붙는다. `delta_arrow="off"`로 끈다.
 
 ## 알려진 문제 / 다음 할 일
-- 이용 안내: 창덕궁과 후원을 함께 보는 값(8,000원)에서 전각 관람권 3,000원을 빼고 답할 때가 있다 → 요금 합계를 코드로 계산
 - RAG 다음 단계: LangGraph로 실시간 조회와 문서 검색을 함께 실행.
   지금은 "지금 경복궁 문 열었어? 사람 많아?"처럼 둘을 함께 물으면 한쪽에만 답한다
 - 고궁의 쉬는 날이 공휴일과 겹치는지는 확인하지 못한다

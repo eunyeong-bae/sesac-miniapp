@@ -454,6 +454,37 @@ def test_guide_rules():
     for question in ("30살인데 창덕궁 얼마야?", "20살인데 창덕궁 후원 얼마야?", "20살인데 서울랜드 입장료 얼마야?", "경복궁 입장료 얼마야?"):
         assert rag.free_entry_answer(question) is None
 
+    for question, total, numbers in (
+        ("30살인데 창덕궁이랑 후원 다 보려면 얼마 들어?", "모두 8,000원", [8, 9]),
+        ("창덕궁 후원 입장료 얼마야?", "모두 8,000원", [8, 9]),
+        ("20살인데 창덕궁 후원 얼마야?", "모두 5,000원", [8, 9]),
+        ("20살 외국인인데 창덕궁 후원 얼마야?", "모두 8,000원", [8, 9]),
+        ("10살 아이 창덕궁 후원 입장료 얼마야?", "모두 2,500원", [8, 9]),
+        ("경복궁이랑 덕수궁 둘 다 보면 얼마야?", "모두 4,000원", [8]),
+        ("경복궁, 창덕궁, 창경궁, 덕수궁, 종묘 입장료 다 하면 얼마야?", "모두 9,000원", [8, 12]),
+        # "4대궁"을 알아듣지 못해 Solar가 10,000원이라고 잘못 더한 질문입니다(2026-12-19).
+        ("4대궁과 종묘 관람료 30살 내국인 입장료 (사용자가 쓴 말: 다섯 곳(4대궁과 종묘) 다 보려면?)", "모두 9,000원", [8, 12]),
+        ("고궁 다섯 곳 입장료 합치면 얼마야?", "모두 9,000원", [8, 12]),
+        ("4대궁 다 보려면 얼마야?", "모두 8,000원", [8, 12]),
+        ("서울에 있는 궁 다 보려면 입장료 얼마야?", "모두 8,000원", [8, 12]),
+        ("4대궁이랑 후원까지 보면 얼마야?", "모두 13,000원", [8, 9]),
+        ("경복궁 덕수궁 다 보면 얼마야?", "모두 4,000원", [8]),
+    ):
+        answer, used = rag.total_fee_answer(question)
+        assert total in answer and used == numbers, (question, answer, used)
+    assert "20살 내국인은 고궁에 무료로" in rag.free_entry_answer("20살인데 4대궁 입장료 얼마야?")
+    source = "1인용은 3,300원입니다. 과태료가 처음에는 100만원입니다."
+    assert rag.remove_unknown_amounts("과태료는 1,000,000원이에요.", source) == "과태료는 1,000,000원이에요."
+    assert rag.remove_unknown_amounts("한 시간에 3,300원이에요. 세 시간이면 9,000원이에요.", source) == f"한 시간에 3,300원이에요. {rag.NO_SUM_MESSAGE}"
+    assert rag.remove_unknown_amounts("세 시간이면 9,000원이에요. 다만 할인돼요.", source) == rag.NO_SUM_MESSAGE
+    two = rag.total_fee_answer("30살이랑 10살인데 후원 얼마야?")[0]
+    assert "30살 내국인 한 사람은 모두 8,000원" in two and "10살 내국인 한 사람은 모두 2,500원" in two
+    for question in (
+        "경복궁 입장료 얼마야?", "창덕궁 후원 몇 시에 들어가?", "창덕궁 후원 보는 데 얼마나 걸려?", "5살 아이 후원 입장료 얼마야?",
+        "한복 입으면 창덕궁이랑 경복궁 공짜야?", "20살인데 경복궁이랑 창덕궁 얼마야?", "덕수궁 돈덕전이랑 경복궁 몇 시까지 해?",
+    ):
+        assert rag.total_fee_answer(question) is None, question
+
     tuesday, sunday = datetime(2026, 12, 22), datetime(2026, 12, 20)
     assert "쉬는 날입니다" in rag.closed_day_facts("오늘 경복궁 열어?", tuesday)[0]
     assert "쉬는 요일이 아닙니다" in rag.closed_day_facts("오늘 덕수궁 열어?", tuesday)[0]
@@ -462,6 +493,12 @@ def test_guide_rules():
 
     chunks = {(chunk.metadata["guide"], chunk.metadata["paragraph"]): chunk.page_content for chunk in rag.guide_chunks()}
     assert chunks["palace", rag.FREE_ENTRY_PARAGRAPH].startswith("고궁에 무료로 들어갈 수 있는 사람")
+    for name, fee in rag.ADMISSION_FEE.items():
+        assert name in chunks["palace", rag.ADMISSION_PARAGRAPH] and f"{fee:,}원" in chunks["palace", rag.ADMISSION_PARAGRAPH]
+    assert all(f"{fee:,}원" in chunks["palace", rag.GARDEN_PARAGRAPH] for _, fee in rag.GARDEN_FEES)
+    fee_source = chunks["palace", rag.ADMISSION_PARAGRAPH] + chunks["palace", rag.PASS_PARAGRAPH]
+    assert "10,000원" not in rag.remove_unknown_amounts("경복궁은 3,000원이라 다섯 곳은 총 10,000원입니다.", fee_source)
+    assert f"통합관람권은 {rag.PASS_FEE:,}원" in chunks["palace", rag.PASS_PARAGRAPH]
     assert len({rag.chunk_id(chunk) for chunk in rag.guide_chunks()}) == len(chunks)
 
 

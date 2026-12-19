@@ -52,6 +52,19 @@ PALACE_NAMES = ("경복궁", "창덕궁", "창경궁", "덕수궁", "종묘")
 FREE_MAX_AGE = {"내국인": 24, "외국인": 18}
 FREE_MIN_AGE = 65
 FREE_ENTRY_PARAGRAPH = 10  # guide_palace.txt에서 무료 대상을 설명하는 문단 번호
+ADMISSION_FEE = {"경복궁": 3000, "창덕궁": 3000, "창경궁": 1000, "덕수궁": 1000, "종묘": 1000}
+GARDEN_FEES = ((19, 5000), (7, 2500))  # 창덕궁 후원: (이 나이부터, 금액). 만 7세 미만은 문서에 없습니다
+PASS_FEE = 6000  # 궁궐 통합관람권. 후원은 들어 있지 않습니다
+ADMISSION_PARAGRAPH, GARDEN_PARAGRAPH, PASS_PARAGRAPH = 8, 9, 12
+# 이름 대신 묶어 부르는 말입니다. 앞에서부터 처음 맞는 것을 씁니다.
+PALACE_GROUPS = (
+    (re.compile(r"(?:다섯|5)\s*(?:곳|군데|개)|(?:4|사)\s*대\s*궁.*종묘|종묘.*(?:4|사)\s*대\s*궁"), PALACE_NAMES),
+    (re.compile(r"(?:4|사)\s*대\s*궁|(?:네|4)\s*(?:곳|군데|개)|궁[을를은는]?\s*(?:다|전부|모두)\s*(?:보|볼|봐|가|갈|돌|합)|모든\s*고?궁"), PALACE_NAMES[:4]),
+)
+WON_PATTERN = re.compile(r"(\d[\d,]*)\s*(만|천)?\s*원")
+NO_SUM_MESSAGE = "합계 금액은 정확하게 계산해 드리지 못해요. 아래 근거에 적힌 금액을 확인해 주세요."
+# "얼마나 걸려"와 "돈덕전"은 요금 질문이 아닙니다
+FEE_PATTERN = re.compile(r"입장료|관람료|요금|얼마(?!나\s*(?:걸|오래|많))|무료|공짜|돈(?!덕)")
 
 NOT_FOUND_MESSAGE = (
     "안내 문서에서 답을 찾지 못했어요. 지금은 고궁과 한강공원의 이용 안내만 가지고 있어요.\n\n"
@@ -177,14 +190,41 @@ def _day_text(question, now):
     return text
 
 
+def asked_palaces(question):
+    """요금을 물은 궁 이름을 찾습니다. "4대궁"처럼 묶어 부르면 이름으로 풀어 줍니다."""
+    if "궁" in question:
+        for pattern, names in PALACE_GROUPS:
+            # 이름을 직접 말했으면 "둘 다 보면" 같은 말을 전체로 넓히지 않습니다.
+            if (match := pattern.search(question)) and ("대" in match.group() or not any(name in question for name in PALACE_NAMES[:4])):
+                return list(names)
+    has_garden = "후원" in question
+    return [name for name in ADMISSION_FEE if name in question or (has_garden and name == "창덕궁")]
+
+
+def remove_unknown_amounts(answer, source):
+    """source에 없는 금액이 든 문장을 뺍니다. Solar가 직접 더하거나 곱한 금액은 자주 틀립니다."""
+
+    def amounts(text):
+        return {int(number.replace(",", "")) * {"만": 10000, "천": 1000}.get(unit, 1) for number, unit in WON_PATTERN.findall(text)}
+
+    known = amounts(source)
+    sentences = re.split(r"(?<=[.!?])\s+", answer.strip())
+    kept = [sentence for sentence in sentences if amounts(sentence) <= known]
+    if len(kept) == len(sentences):
+        return answer.strip()
+    if kept[:1] != sentences[:1]:
+        return NO_SUM_MESSAGE  # 결론이 빠지면 남은 문장만으로는 뜻이 통하지 않습니다
+    return " ".join([*kept, NO_SUM_MESSAGE])
+
+
 def free_entry_answer(question):
     """나이로 고궁 무료입장이 정해지면 답을 만들고, 아니면 None을 돌려줍니다.
 
     Solar는 계산한 결과를 넘겨도 "20살은 만 25세 미만이라 요금을 낸다"처럼 거꾸로 답해서 문장까지 코드로 정합니다.
     """
     # 창덕궁 후원은 무료 대상이 다르고, 장소가 고궁이 아니면 이 규칙을 쓸 수 없습니다.
-    is_palace = "고궁" in question or any(name in question for name in CLOSED_WEEKDAY)
-    if not is_palace or "후원" in question or not re.search(r"입장료|요금|얼마|무료|공짜|돈", question):
+    is_palace = "고궁" in question or asked_palaces(question) or any(name in question for name in CLOSED_WEEKDAY)
+    if not is_palace or "후원" in question or not FEE_PATTERN.search(question):
         return None
     visitor = "외국인" if "외국인" in question else "내국인"
     ages = dict.fromkeys(int(age) for age in re.findall(r"(\d{1,3})\s*(?:살|세)", question))
@@ -196,6 +236,49 @@ def free_entry_answer(question):
         for age, free in is_free.items()
     ]
     return " ".join(sentences) + f" 만 {FREE_MAX_AGE[visitor]}세 이하와 만 {FREE_MIN_AGE}세 이상이 무료이고, 나이를 확인할 수 있는 신분증이 필요해요."
+
+
+def total_fee_answer(question):
+    """창덕궁 후원이나 여러 궁의 요금을 더해 (답, 근거 문단 번호)를 만들고, 계산할 질문이 아니면 None을 돌려줍니다.
+
+    Solar는 후원 요금만 말하고 함께 사야 하는 전각 관람권을 자주 빠뜨립니다.
+    """
+    has_garden = "후원" in question
+    palaces = asked_palaces(question)
+    if not FEE_PATTERN.search(question) or not (has_garden or len(palaces) > 1):
+        return None
+    # 나이만으로 요금이 정해지지 않는 질문은 문단에서 찾아 답합니다.
+    if re.search(r"한복|임산부|임신|장애|유공|다자녀|단체|할인|통합|환불|취소|주차|한강", question):
+        return None
+
+    visitor = "외국인" if "외국인" in question else "내국인"
+    ages = list(dict.fromkeys(int(age) for age in re.findall(r"(\d{1,3})\s*(?:살|세)", question)))
+    sentences = []
+    totals = []
+    for age in ages or [None]:
+        is_free = age is not None and (age <= FREE_MAX_AGE[visitor] or age >= FREE_MIN_AGE)
+        fees = [(name + (" 전각" if has_garden and name == "창덕궁" else ""), 0 if is_free else ADMISSION_FEE[name]) for name in palaces]
+        if has_garden:
+            garden_fee = next((fee for start, fee in GARDEN_FEES if age is None or age >= start), None)
+            if garden_fee is None:
+                return None
+            fees.append(("창덕궁 후원", garden_fee))
+        total = sum(fee for _, fee in fees)
+        totals.append(total)
+        person = f"만 {FREE_MAX_AGE[visitor] + 1}~{FREE_MIN_AGE - 1}세 {visitor}" if age is None else f"{age}살 {visitor}"
+        detail = ", ".join(f"{name} {f'{fee:,}원' if fee else '무료'}" for name, fee in fees)
+        sentences.append(f"{person} 한 사람은 모두 {total:,}원이에요({detail}).")
+    if not any(totals):
+        return None  # 모두 무료면 free_entry_answer가 신분증 안내와 함께 답합니다
+
+    paragraphs = [ADMISSION_PARAGRAPH]
+    if has_garden:
+        sentences.append("후원을 보려면 전각 관람권도 함께 있어야 해요.")
+        paragraphs.append(GARDEN_PARAGRAPH)
+    if not has_garden and max(totals) > PASS_FEE:
+        sentences.append(f"궁궐 통합관람권은 {PASS_FEE:,}원이라 따로 사는 것보다 싸요.")
+        paragraphs.append(PASS_PARAGRAPH)
+    return " ".join(sentences), paragraphs
 
 
 def closed_day_facts(question, now):
@@ -236,7 +319,7 @@ def answer_from_chunks(question, documents, now=None):
     numbers = [number for number in dict.fromkeys(result.evidence) if 1 <= number <= len(documents)]
     if not numbers:
         return None, []
-    return result.answer.strip(), [documents[number - 1] for number in numbers]
+    return remove_unknown_amounts(result.answer, f"{question}\n{context}"), [documents[number - 1] for number in numbers]
 
 
 def feature_guide(query, user_text="", now=None):
@@ -247,11 +330,11 @@ def feature_guide(query, user_text="", now=None):
     now는 평가에서 시각을 고정할 때만 넘깁니다.
     """
     question = query if user_text in ("", query) else f"{query} (사용자가 쓴 말: {user_text})"
-    answer = free_entry_answer(question)
+    answer, numbers = total_fee_answer(question) or (free_entry_answer(question), [FREE_ENTRY_PARAGRAPH])
     if answer:
         evidence = [
             chunk for chunk in guide_chunks()
-            if chunk.metadata == {"guide": "palace", "paragraph": FREE_ENTRY_PARAGRAPH}
+            if chunk.metadata["guide"] == "palace" and chunk.metadata["paragraph"] in numbers
         ]
     else:
         documents = [document for document, _ in search_guides(query)]

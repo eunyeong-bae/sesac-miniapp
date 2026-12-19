@@ -157,7 +157,7 @@ https://sesac-miniapp-presentation.vercel.app/
 - 코드 채점은 전후를 두 번씩 돌려 같은 점수가 나왔습니다. RAGAS 지표는 DeepEval로 한 번씩 쟀고 판사는 `solar-pro-4`입니다.
 - RAGAS 점수가 오른 것은 대부분 돗자리 문항 하나 덕분입니다. 이 문항을 빼면 여섯 지표의 차이가 모두 0.05보다 작습니다.
 - 판사도 틀립니다. 환불 문항은 개선 전후 모두 맞게 답했는데 Answer Correctness가 1.0에서 0.3으로 바뀌었습니다. 그래서 좋아졌는지는 코드 채점으로 판단했습니다.
-- 남은 문제: "창덕궁이랑 후원 다 보려면 얼마 들어?"는 문단을 모두 찾고도 전각 관람권 3,000원을 빼고 답할 때가 있습니다.
+- 이어서 고친 문제: "30살인데 창덕궁이랑 후원 다 보려면 얼마 들어?"에는 문단을 모두 찾고도 전각 관람권 3,000원을 빼고 답했습니다. "4대궁"처럼 묶어 부르면 다섯 곳을 10,000원이라고 잘못 더하기도 했습니다(실제 9,000원). 후원이나 여러 궁의 요금 합계를 Python이 계산하고, 문서에 없는 금액이 든 Solar의 문장은 빼도록 바꾼 뒤에는 코드 채점의 근거와 결론이 두 번 모두 1.00입니다. 골든셋을 보며 고친 결과이므로, 처음 보는 질문에서도 만점이라는 뜻은 아닙니다.
 
 ## 프롬프트와 수정 이력
 
@@ -278,3 +278,5 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-19 | 배포한 앱에서 "1~2월과 11~12월"에 취소선이 그어지는 문제 수정 | views/common.py, views/chat.py, views/place_detail.py, views/compare.py, CLAUDE.md | 물결표를 글자 그대로 보여 주는 plain_tilde 함수를 만들어 AI 글, 근거 문단, 비 예보에 적용 |
 | 2026-12-19 | 골든셋 평가 시작 | eval/golden_guide.json, eval/results/, evaluate_guide.py, rag.py, CLAUDE.md | 이용 안내 골든셋 25문항 초안과 코드 채점 스크립트를 만들고 현재 RAG의 기준 점수를 측정. 평가할 때 시각을 고정할 수 있게 feature_guide에 now 추가 |
 | 2026-12-19 | 골든셋 확정 후 검색 개선과 RAGAS 채점 진행 | rag.py, load_guides.py, evaluate_guide.py, eval/compare_search.py, eval/ragas_scores.py, eval/results/, CLAUDE.md, README.md | 검색 방법 8가지를 비교해 고궁 공통 규칙의 벡터에 궁 이름을 붙이는 방식으로 변경. 개선 전후를 코드와 RAGAS 지표 6개로 채점하고 결과를 README에 추가 |
+| 2026-12-19 | 창덕궁과 후원 요금 합계가 틀리는 문제 수정 | rag.py, test_app.py, eval/results/, CLAUDE.md, README.md | 후원이나 여러 궁의 요금을 나이에 맞춰 더하는 total_fee_answer 추가. 다 합쳐 6,000원이 넘으면 통합관람권도 안내. 요금과 문서 글이 같은지 확인하는 테스트 추가 |
+| 2026-12-19 | 다섯 곳(4대궁과 종묘) 요금 합계가 10,000원으로 틀리게 나오는 문제 수정 | rag.py, test_app.py, eval/results/, CLAUDE.md, README.md | "4대궁", "다섯 곳"처럼 묶어 부르는 말도 코드가 계산(9,000원). Solar의 답에 문서에 없는 금액이 있으면 그 문장을 빼고 근거를 확인하도록 안내. 틀렸던 질문을 테스트에 추가. 기온을 "영하"라고 말한 맞는 답을 틀렸다고 보던 판정도 수정 |
