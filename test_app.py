@@ -274,6 +274,34 @@ def test_visit_time_with_weather():
     assert core.summarize_weather_forecast({"WEATHER_STTS": None}) == {}
 
 
+def test_palace_visit_time():
+    """고궁은 들어갈 수 있는 시각에서만 추천하고, 쉬는 날과 마감 뒤에는 추천하지 않는지 확인합니다."""
+    hours = [(8, "여유", "없음"), (14, "보통", "없음"), (16, "보통", "없음"), (17, "여유", "없음"), (20, "여유", "없음")]
+
+    def pick(place_name, now):
+        visit = core.palace_visit(place_name, now)
+        data = make_forecast_citydata(hours)
+        for item in data["LIVE_PPLTN_STTS"][0]["FCST_PPLTN"]:
+            item["FCST_TIME"] = f"{now:%Y-%m-%d}" + item["FCST_TIME"][10:]
+        return (visit or {}).get("상태"), (core.summarize_forecasts(data, now, visit)[1] or {}).get("추천 방문 시간")
+
+    wednesday, tuesday, monday = datetime(2026, 12, 23), datetime(2026, 12, 22), datetime(2026, 12, 21)
+    assert pick("경복궁", wednesday.replace(hour=7)) == (None, "14:00")  # 08시와 17시는 더 한산해도 들어갈 수 없습니다
+    assert pick("경복궁", wednesday.replace(hour=15)) == (None, None)  # 마감 시각인 16시는 추천하지 않습니다
+    assert pick("경복궁", wednesday.replace(hour=16, minute=1)) == ("입장 마감", None)
+    assert pick("경복궁", tuesday.replace(hour=10)) == ("쉬는 날", None)
+    assert pick("경복궁", datetime(2026, 7, 1, 16)) == (None, "17:00")  # 여름에는 17:30까지 들어갑니다
+    assert pick("창덕궁·종묘", wednesday.replace(hour=16, minute=20)) == (None, "16:00")
+    assert pick("창덕궁·종묘", monday.replace(hour=10)) == (None, "14:00")  # 창덕궁이 쉬어도 종묘는 엽니다
+    assert "창덕궁은(는) 쉽니다" in core.palace_visit("창덕궁·종묘", monday.replace(hour=10))["안내"]
+    assert pick("광화문·덕수궁", wednesday.replace(hour=10)) == (None, "17:00")
+
+    # 문서를 고치고 상수를 잊으면 여기서 걸립니다.
+    text = {chunk.metadata["paragraph"]: chunk.page_content for chunk in rag.guide_chunks() if chunk.metadata["guide"] == "palace"}
+    for place_name, paragraph in (("경복궁", 2), ("창덕궁·종묘", 3)):
+        assert re.findall(r"입장은 (\d+:\d+)에", text[paragraph]) == [f"{entry:%H:%M}" for _, entry in core.PALACE_LAST_ENTRY[place_name]]
+
+
 def test_find_places():
     """챗봇이 줄임말, 여러 후보, 목록에 없는 장소를 구분하는지 확인합니다."""
     places = core.load_places()
@@ -620,6 +648,7 @@ def main():
     test_rank_places()
     test_rank_places_by_traffic()
     test_visit_time_with_weather()
+    test_palace_visit_time()
     test_find_places()
     test_summarize_access()
     test_temperature_match()

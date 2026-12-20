@@ -17,7 +17,7 @@ from langchain_postgres import PGEngine, PGVectorStore
 from langchain_upstage import ChatUpstage, UpstageEmbeddings
 from pydantic import BaseModel, Field
 
-from core import MAX_TOKENS, MODEL
+from core import CLOSED_WEEKDAY, MAX_TOKENS, MODEL, WEEKDAYS
 
 TABLE = "outing_chunks"
 EMBEDDING_MODEL = "solar-embedding-2"
@@ -42,12 +42,7 @@ GUIDES = {
     },
 }
 
-# 요일과 나이 비교는 Solar가 자주 틀려서 코드로 계산합니다. guide_palace.txt의 쉬는 날과 요금을 고치면 여기도 고칩니다.
-WEEKDAYS = "월화수목금토일"
-CLOSED_WEEKDAY = {
-    "경복궁": "화", "종묘": "화", "칠궁": "화",
-    "창덕궁": "월", "창경궁": "월", "덕수궁": "월", "조선왕릉": "월", "숭례문": "월",
-}
+# 요일과 나이 비교는 Solar가 자주 틀려서 코드로 계산합니다. guide_palace.txt의 쉬는 날과 요금을 고치면 여기와 core.py의 CLOSED_WEEKDAY도 고칩니다.
 PALACE_NAMES = ("경복궁", "창덕궁", "창경궁", "덕수궁", "종묘")
 FREE_MAX_AGE = {"내국인": 24, "외국인": 18}
 FREE_MIN_AGE = 65

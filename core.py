@@ -28,6 +28,7 @@ SYSTEM_PROMPT = """
 - 제공된 요약 데이터만 근거로 판단합니다.
 - 이유를 쓸 때 혼잡도와 날씨의 수치나 상태를 그대로 다시 나열하지 않습니다.
 - 사용자 질문이 함께 오면 그 질문에 먼저 답합니다. 특정 시간의 날씨를 물으면 시간별 날씨 예보에서 찾아 답합니다.
+- "관람 안내"가 있으면 이미 확인된 사실입니다. 쉬는 날이거나 입장이 마감됐으면 지금 가기 좋다고 하지 말고, 들어갈 수 없다는 점을 먼저 말합니다.
 - 오늘 비나 눈 예보가 있으면 언제인지 알려 줍니다.
 - 지금 혼잡도가 보통 이상이거나 비나 눈이 오고, 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 추천 이유와 함께 안내합니다. 이때 마지막 문장에서 운영 시간을 방문 전에 확인하라고 알려 줍니다.
 - 요약 데이터에 없는 수치나 사실은 만들지 않으며, 정보가 없으면 확인할 수 없다고 말합니다.
@@ -114,6 +115,20 @@ OPENING_HOURS_PATTERN = re.compile(r"\d{1,2}:\d{2}|\d{1,2}시|쉬는\s*(?:날|�
 TODAY_PATTERN = re.compile(r"오늘|지금")
 LIVE_WORD_PATTERN = re.compile(r"날씨|비\s*(?:와|오|안)|붐|사람\s*많|혼잡|미세먼지")
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
+
+# 고궁의 쉬는 날과 입장 마감입니다. data/guide_palace.txt를 고치면 여기도 고칩니다.
+WEEKDAYS = "월화수목금토일"
+CLOSED_WEEKDAY = {
+    "경복궁": "화", "종묘": "화", "칠궁": "화",
+    "창덕궁": "월", "창경궁": "월", "덕수궁": "월", "조선왕릉": "월", "숭례문": "월",
+}
+PALACE_OPEN = time(9, 0)
+# 궁에 들어가는 것이 목적인 장소만 둡니다. "광화문·덕수궁"은 광장과 길이 늘 열려 있어 넣지 않습니다.
+# (달 목록, 입장 마감). 종묘의 마감은 문서에 11~1월만 있고 창덕궁과 같아, 창덕궁 시간을 씁니다.
+PALACE_LAST_ENTRY = {
+    "경복궁": (((1, 2, 11, 12), time(16, 0)), ((3, 4, 5, 9, 10), time(17, 0)), ((6, 7, 8), time(17, 30))),
+    "창덕궁·종묘": (((1, 11, 12), time(16, 30)), ((2, 3, 4, 5, 9, 10), time(17, 0)), ((6, 7, 8), time(17, 30))),
+}
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 # 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
 RANK_FACTORS = {
@@ -429,8 +444,36 @@ def _wet_rank(precipitation):
     return 0 if precipitation == "없음" else 2
 
 
-def summarize_forecasts(citydata, now=None):
-    """예측 목록을 차트 데이터로 만들고, 오늘 22시 전에서 비·눈이 없고 가장 한산한 시간을 고릅니다."""
+def palace_visit(place_name, now=None):
+    """고궁이면 오늘 들어갈 수 있는지와 입장 마감을 돌려주고, 아니면 None을 돌려줍니다. 공휴일은 알 수 없어 따로 알립니다."""
+    if place_name not in PALACE_LAST_ENTRY:
+        return None
+    now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    last_entry = next(entry for months, entry in PALACE_LAST_ENTRY[place_name] if now.month in months)
+    weekday = WEEKDAYS[now.weekday()]
+    palaces = place_name.split("·")
+    closed = [name for name in palaces if CLOSED_WEEKDAY[name] == weekday]
+    visit = {"입장 마감": last_entry, "상태": None, "짧은 안내": f"입장 마감 {last_entry:%H:%M}"}
+    if closed == palaces:
+        visit.update({
+            "상태": "쉬는 날",
+            "짧은 안내": "공휴일이면 열어요",
+            "안내": f"오늘은 {weekday}요일이라 {place_name}이 쉬는 날입니다. 공휴일이면 문을 엽니다.",
+        })
+    elif now.time() > last_entry:
+        visit.update({"상태": "입장 마감", "짧은 안내": f"{last_entry:%H:%M}에 마감했어요", "안내": f"오늘 입장은 {last_entry:%H:%M}에 마감되어 지금은 들어갈 수 없습니다."})
+    else:
+        visit["안내"] = f"관람은 {PALACE_OPEN:%H:%M}에 시작하고 입장은 {last_entry:%H:%M}에 마감합니다."
+        if closed:
+            visit["안내"] += f" 오늘은 {weekday}요일이라 {closed[0]}은(는) 쉽니다(공휴일이면 엽니다)."
+    return visit
+
+
+def summarize_forecasts(citydata, now=None, visit=None):
+    """예측 목록을 차트 데이터로 만들고, 오늘 22시 전에서 비·눈이 없고 가장 한산한 시간을 고릅니다.
+
+    visit(palace_visit의 결과)가 있으면 궁에 들어갈 수 있는 시각 중에서만 고릅니다.
+    """
     population = first_record(citydata.get("LIVE_PPLTN_STTS"))
     raw_forecasts = population.get("FCST_PPLTN")
     if not isinstance(raw_forecasts, list) or not raw_forecasts:
@@ -464,7 +507,11 @@ def summarize_forecasts(citydata, now=None):
         })
         is_today = forecast_time.date() == current_hour.date()
         if is_today and forecast_time >= current_hour and forecast_time.time() < time(22, 0):
-            if congestion in congestion_order:
+            # 마감 시각에 맞춰 가면 놓칠 수 있어 마감보다 이른 시각만 남깁니다.
+            can_enter = visit is None or (
+                visit["상태"] is None and PALACE_OPEN <= forecast_time.time() < visit["입장 마감"]
+            )
+            if congestion in congestion_order and can_enter:
                 precipitation = weather_hours.get(forecast_time, {}).get("강수")
                 candidates.append(
                     (_wet_rank(precipitation), congestion_order[congestion], forecast_time, congestion, precipitation)
@@ -486,6 +533,8 @@ def summarize_forecasts(citydata, now=None):
         kinds = {candidate[-1] for candidate in candidates}
         kind = kinds.pop() if len(kinds) == 1 else "비나 눈"
         reason = f"이 시간에도 {kind} 예보가 있습니다. 남은 시간 내내 {kind} 예보라 피할 수 없어, 가장 한산한 시간을 골랐습니다."
+    if visit:
+        reason += f" 입장이 {visit['입장 마감']:%H:%M}에 마감되어 그때까지의 시간에서 골랐습니다."
     recommendation["추천 이유"] = reason
     if precipitation:
         recommendation["추천 시간 비·눈 예보"] = precipitation
@@ -634,17 +683,24 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
     """장소 하나가 지금 가기 좋은지 판단합니다. 챗봇은 먼저 조회한 citydata와 이용 안내 답을 함께 넘깁니다."""
     citydata = citydata or get_citydata(place_code)
     summary = summarize_citydata(place_name, citydata)
-    forecasts, recommendation = summarize_forecasts(citydata)
+    visit = palace_visit(place_name)
+    forecasts, recommendation = summarize_forecasts(citydata, visit=visit)
     if recommendation:
         summary.update(recommendation)
+    if visit:
+        # 남은 예측 시각이 없으면 마감 직전입니다.
+        summary["관람 상태"] = visit["상태"] or ("관람 가능" if recommendation or not forecasts else "곧 입장 마감")
+        summary["관람 안내"] = visit["안내"]
+        summary["관람 짧은 안내"] = visit["짧은 안내"]
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
     summary.update(summarize_weather_forecast(citydata, with_hours=bool(question)))
     shown = summary
     note = GUIDE_ANSWER_NOTE.format(answer=guide_answer) if guide_answer else ""
     if OPENING_HOURS_PATTERN.search(guide_answer):
         note += CLOSED_NOTE
-        # 추천 방문 시간은 관람 시간을 모르고 계산하므로, 관람 시간을 안내한 답 뒤에서는 설명에 쓰지 않습니다.
-        shown = {key: value for key, value in summary.items() if not key.startswith("추천")}
+        # 관람 시간을 반영하지 못하는 장소(광화문·덕수궁 등)는 추천 방문 시간을 설명에 쓰지 않습니다.
+        if visit is None:
+            shown = {key: value for key, value in summary.items() if not key.startswith("추천")}
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(

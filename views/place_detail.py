@@ -98,6 +98,8 @@ if saved_result := st.session_state.get("feature_1_result"):
                     st.success(message)
                 else:
                     st.warning(f"{message}  \n비·눈을 피할 수 있는 시간이 없어 가장 한산한 시간을 골랐어요.")
+            if visit_notice := summary.get("관람 안내"):
+                st.info(visit_notice)
             if today_rain := summary.get("오늘 비·눈 예보"):
                 st.caption(f"☔ 오늘 남은 시간 비·눈 예보: {plain_tilde(today_rain)}")
             chart_rows = []
