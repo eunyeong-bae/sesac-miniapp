@@ -64,7 +64,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `.streamlit/config.toml`: 하늘색 테마
 - `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
 - `data/guide_palace.txt`, `data/guide_hangang.txt`: 공식 누리집의 사실을 직접 정리한 글. 빈 줄로 나뉜 문단 하나가 청크 하나다.
-  고궁의 쉬는 날, 무료 나이, 요금이나 그 문단의 위치가 바뀌면 `core.py`의 `CLOSED_WEEKDAY`, `PALACE_LAST_ENTRY`와 `rag.py`의 `FREE_*`, `*_FEE*`, `*_PARAGRAPH` 상수도 고친다. 확인한 날은 `GUIDES`에 적는다.
+  고궁의 쉬는 날, 무료 나이, 요금이나 그 문단의 위치가 바뀌면 `core.py`의 `CLOSED_WEEKDAY`, `PALACE_LAST_ENTRY`와 `rag.py`의 `FREE_*`, `*_FEE*`, `*_PARAGRAPH` 상수도 고친다. 확인한 날은 `GUIDES`의 `checked`에 적고,
+  나중에 더하거나 다시 확인한 문단만 `checked_paragraphs`에 따로 적는다. 문단 번호가 바뀌면 함께 고친다.
   한강공원 그늘막 기간은 해마다 공지가 바뀌므로 2027년 3월 전에 다시 확인한다
 - `test_app.py`: 기능 함수를 직접 호출해 requirements.md 테스트 입력 1, 2, 4를 판정하고 결과를 test_log.md 끝에 추가한다.
   Solar는 답변이 말한 값만 뽑고(`extract_answer_values`, 요약 데이터는 보여 주지 않음) 데이터와의 비교는 코드가 한다(`find_mismatches`).

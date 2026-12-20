@@ -39,6 +39,8 @@ GUIDES = {
         "url": "https://hangang.seoul.go.kr",
         "source": "서울시 미래한강본부",
         "checked": "2026-12-19",
+        # 문서를 만든 뒤에 더하거나 다시 확인한 문단만 따로 적습니다(문단 번호: 확인한 날).
+        "checked_paragraphs": {15: "2026-12-20", 16: "2026-12-20", 17: "2026-12-20"},
     },
 }
 
@@ -362,6 +364,12 @@ def rewrite_query(question, query):
     return result.query.strip() if result and result.has_topic else ""
 
 
+def checked_date(guide_id, paragraph):
+    """문단을 공식 누리집에서 확인한 날입니다. 따로 적지 않은 문단은 문서의 날짜를 씁니다."""
+    guide = GUIDES[guide_id]
+    return guide.get("checked_paragraphs", {}).get(paragraph, guide["checked"])
+
+
 def evidence_cards(documents):
     """근거 문단을 화면에 보여 줄 목록으로 바꿉니다."""
     return [
@@ -371,7 +379,7 @@ def evidence_cards(documents):
             "글": document.page_content,
             "출처": GUIDES[document.metadata["guide"]]["source"],
             "주소": GUIDES[document.metadata["guide"]]["url"],
-            "확인한 날": GUIDES[document.metadata["guide"]]["checked"],
+            "확인한 날": checked_date(document.metadata["guide"], document.metadata["paragraph"]),
         }
         for document in documents
     ]

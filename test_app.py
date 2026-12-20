@@ -541,6 +541,12 @@ def test_guide_rules():
     for question in ("30살인데 창덕궁 얼마야?", "20살인데 창덕궁 후원 얼마야?", "20살인데 서울랜드 입장료 얼마야?", "경복궁 입장료 얼마야?"):
         assert rag.free_entry_answer(question) is None
 
+    # 나중에 더한 문단만 따로 적은 날짜를 보여 주고, 적은 번호는 실제로 있는 문단이어야 합니다.
+    assert [rag.checked_date("hangang", number) for number in (14, 15, 17)] == ["2026-12-19", "2026-12-20", "2026-12-20"]
+    numbers_in_file = {(chunk.metadata["guide"], chunk.metadata["paragraph"]) for chunk in rag.guide_chunks()}
+    for guide_id, guide in rag.GUIDES.items():
+        assert all((guide_id, number) in numbers_in_file for number in guide.get("checked_paragraphs", {}))
+
     for question, total, numbers in (
         ("30살인데 창덕궁이랑 후원 다 보려면 얼마 들어?", "모두 8,000원", [8, 9]),
         ("창덕궁 후원 입장료 얼마야?", "모두 8,000원", [8, 9]),
