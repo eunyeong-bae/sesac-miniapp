@@ -91,6 +91,19 @@ GUIDE_SYSTEM_PROMPT = """[역할]
 - 답은 친근한 한국어 한 문장에서 세 문장으로 씁니다. 문단 번호는 답에 쓰지 않습니다."""
 
 
+REWRITE_SYSTEM_PROMPT = """[역할]
+당신은 안내 문서에서 답을 찾지 못한 질문을 다시 검색할 문장으로 바꾸는 도우미입니다.
+
+[배경]
+문서에는 서울 고궁과 한강공원의 이용 안내만 있고, 다루는 주제를 목록으로 제공합니다.
+
+[할 일]
+- 줄임말, 새로 생긴 말, 외래어는 먼저 쉬운 말로 풉니다. 예를 들어 "나이트 투어"는 밤에 보는 것, "치맥"은 음식과 술입니다.
+- 풀어 쓴 뜻과 가까운 주제가 목록에 있으면, 장소는 그대로 두고 그 주제에 나오는 말로 검색 문장을 바꿔 씁니다.
+- 다른 장소(박물관, 서울숲 등)나 목록에 없는 주제(맛집, 행사, 역사 등)를 물으면 has_topic을 false로 합니다.
+- 질문에 없는 장소나 조건을 보태지 않습니다."""
+
+
 class GuideSearchError(Exception):
     """안내 문서 데이터베이스에 연결하거나 검색하지 못했을 때 발생합니다."""
 
@@ -101,6 +114,11 @@ class GuideAnswer(BaseModel):
     found: bool = Field(description="제공된 문단에 질문의 답이 직접 적혀 있으면 true, 없으면 false입니다.")
     evidence: list[int] = Field(default_factory=list, description="답에 쓴 문단의 번호입니다. 쓰지 않은 문단은 넣지 않습니다.")
     answer: str = Field(default="", description="check에서 확인한 조건과 같은 결론으로 쓴 답입니다. found가 false이면 비웁니다.")
+
+
+class GuideRewrite(BaseModel):
+    has_topic: bool = Field(description="질문이 묻는 장소와 항목을 다루는 주제가 목록에 있으면 true, 없으면 false입니다.")
+    query: str = Field(default="", description="문서에 나오는 말로 바꿔 쓴 검색 문장 하나입니다. has_topic이 false이면 비웁니다.")
 
 
 def split_paragraphs(text):
@@ -322,26 +340,36 @@ def answer_from_chunks(question, documents, now=None):
     return remove_unknown_amounts(result.answer, f"{question}\n{context}"), [documents[number - 1] for number in numbers]
 
 
-def feature_guide(query, user_text="", now=None):
-    """안내 문서에서 답과 근거 문단을 찾습니다. 찾지 못하면 확인할 곳을 안내하고 근거는 비웁니다.
-
-    query는 앞 대화의 장소까지 채운 검색 문장이고, user_text는 사용자가 쓴 말입니다.
-    검색 문장을 만들 때 "지금"이나 나이가 빠질 수 있어 답할 때는 둘 다 봅니다.
-    now는 평가에서 시각을 고정할 때만 넘깁니다.
-    """
-    question = query if user_text in ("", query) else f"{query} (사용자가 쓴 말: {user_text})"
+def calculated_answer(question):
+    """코드로 정해지는 요금 질문이면 (답, 근거 문단)을, 아니면 (None, [])를 돌려줍니다."""
     answer, numbers = total_fee_answer(question) or (free_entry_answer(question), [FREE_ENTRY_PARAGRAPH])
-    if answer:
-        evidence = [
-            chunk for chunk in guide_chunks()
-            if chunk.metadata["guide"] == "palace" and chunk.metadata["paragraph"] in numbers
-        ]
-    else:
-        documents = [document for document, _ in search_guides(query)]
-        answer, evidence = answer_from_chunks(question, documents, now)
-    if answer is None:
-        return NOT_FOUND_MESSAGE, []
+    if not answer:
+        return None, []
     return answer, [
+        chunk for chunk in guide_chunks()
+        if chunk.metadata["guide"] == "palace" and chunk.metadata["paragraph"] in numbers
+    ]
+
+
+def rewrite_query(question, query):
+    """답을 찾지 못한 검색 문장을 안내 문서의 말로 바꿉니다. 다룬 주제가 없으면 빈 글을 돌려줍니다."""
+    topics = "\n".join(f"- {chunk.page_content.split('다.')[0]}다." for chunk in guide_chunks())
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=0,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    result = model.with_structured_output(GuideRewrite).invoke([
+        SystemMessage(content=REWRITE_SYSTEM_PROMPT),
+        HumanMessage(content=f"문서의 주제:\n{topics}\n\n사용자 질문: {question}\n답을 찾지 못한 검색 문장: {query}"),
+    ])
+    return result.query.strip() if result and result.has_topic else ""
+
+
+def evidence_cards(documents):
+    """근거 문단을 화면에 보여 줄 목록으로 바꿉니다."""
+    return [
         {
             "문서": GUIDES[document.metadata["guide"]]["title"],
             "문단": document.metadata["paragraph"],
@@ -350,5 +378,5 @@ def feature_guide(query, user_text="", now=None):
             "주소": GUIDES[document.metadata["guide"]]["url"],
             "확인한 날": GUIDES[document.metadata["guide"]]["checked"],
         }
-        for document in evidence
+        for document in documents
     ]

@@ -1,0 +1,265 @@
+"""챗봇이 질문 하나에 답하는 순서를 LangGraph로 연결합니다. 화면은 views/chat.py가 그립니다.
+
+이용 안내와 실시간 상황을 함께 물으면 문서 검색과 서울시 데이터 조회를 동시에 실행합니다.
+
+    route → resolve ─┬→ guide ─┬→ finish
+                     └→ live ──┘
+
+guide 안에서는 문서에서 답을 찾지 못하면 검색 문장을 바꿔 한 번만 다시 찾습니다.
+
+    calculate → search → answer → rewrite → search → answer
+"""
+from typing import TypedDict
+
+import requests
+from langchain_core.exceptions import LangChainException
+from langgraph.graph import END, START, StateGraph
+from openai import APIError
+
+import core
+import rag
+
+MAX_COMPARE = 3
+MAX_REWRITE = 1  # 다시 찾는 횟수. 늘리면 문서에 없는 질문의 답이 그만큼 늦어집니다
+# 둘을 함께 물으면 "그 정보는 없습니다"라고 다른 쪽 몫까지 말해서 덧붙입니다.
+GUIDE_ONLY_NOTE = " (혼잡도, 날씨, 교통, 주차는 다른 곳에서 따로 답하니 답에서 말하지 않습니다.)"
+# 한쪽이 실패해도 다른 쪽 답은 보여 주도록, 여기 있는 오류는 답 대신 담아 둡니다.
+FEATURE_ERRORS = (
+    core.SeoulAPIError, rag.GuideSearchError, KeyError, IndexError, ValueError,
+    requests.RequestException, APIError, LangChainException,
+)
+
+
+# ---- 이용 안내: 검색 → 답변 → (못 찾으면) 검색 문장 바꾸기 ----
+
+class GuideState(TypedDict, total=False):
+    query: str  # 앞 대화의 장소까지 채운 검색 문장
+    user_text: str  # 사용자가 쓴 말
+    note: str  # 실시간 질문과 섞였을 때 Solar에 덧붙일 말
+    now: object  # 평가에서 시각을 고정할 때만 넣습니다
+    question: str  # 답할 때 보는 질문. 검색 문장에서 "지금"이나 나이가 빠질 수 있어 둘을 합칩니다
+    documents: list
+    has_new: bool
+    rewrites: int
+    answer: str | None
+    evidence: list
+
+
+def calculate_fee(state):
+    query, user_text = state["query"], state.get("user_text", "")
+    question = query if user_text in ("", query) else f"{query} (사용자가 쓴 말: {user_text})"
+    answer, evidence = rag.calculated_answer(question)
+    return {"question": question, "answer": answer, "evidence": evidence, "documents": [], "rewrites": 0}
+
+
+def search_documents(state):
+    """다시 찾을 때는 앞에서 찾은 문단에 새 문단만 더합니다."""
+    known = {rag.chunk_id(document) for document in state["documents"]}
+    new = [document for document, _ in rag.search_guides(state["query"]) if rag.chunk_id(document) not in known]
+    return {"documents": state["documents"] + new, "has_new": bool(new)}
+
+
+def answer_question(state):
+    answer, evidence = rag.answer_from_chunks(state["question"] + state.get("note", ""), state["documents"], state.get("now"))
+    return {"answer": answer, "evidence": evidence}
+
+
+def rewrite_search(state):
+    return {"query": rag.rewrite_query(state["question"], state["query"]), "rewrites": state["rewrites"] + 1}
+
+
+def build_guide_graph():
+    graph = StateGraph(GuideState)
+    graph.add_node("calculate", calculate_fee)
+    graph.add_node("search", search_documents)
+    graph.add_node("answer", answer_question)
+    graph.add_node("rewrite", rewrite_search)
+    graph.add_edge(START, "calculate")
+    graph.add_conditional_edges("calculate", lambda state: END if state["answer"] else "search", ["search", END])
+    # 다시 찾아도 같은 문단뿐이면 답도 같으므로 Solar를 부르지 않고 끝냅니다.
+    graph.add_conditional_edges("search", lambda state: "answer" if state["has_new"] else END, ["answer", END])
+    graph.add_conditional_edges(
+        "answer",
+        lambda state: END if state["answer"] or state["rewrites"] >= MAX_REWRITE else "rewrite",
+        ["rewrite", END],
+    )
+    graph.add_conditional_edges("rewrite", lambda state: "search" if state["query"] else END, ["search", END])
+    return graph.compile()
+
+
+guide_graph = build_guide_graph()
+
+
+# ---- 챗봇: 질문 분류 → 장소 확정 → 이용 안내와 실시간 조회를 동시에 ----
+
+class ChatState(TypedDict, total=False):
+    question: str
+    history: list
+    known: list  # 이미 조회한 장소 요약
+    places: list  # 조회할 수 있는 121곳
+    chosen: dict  # 사용자가 버튼으로 고른 장소
+    route: dict  # 장소를 고른 뒤 이어서 실행할 때는 이미 들어 있습니다
+    guide_query: str
+    guide_fallback: str  # 문서에서도 찾지 못했을 때 대신 보여 줄 안내
+    selected: list
+    guide_reply: dict
+    live_reply: dict
+    citydata: dict
+    replies: list  # 화면에 차례로 보여 줄 답
+
+
+def reply(text, **extra):
+    return {"role": "assistant", "text": text, **extra}
+
+
+def error_reply(error):
+    return reply("", error=error)
+
+
+def route(state):
+    if state.get("route"):
+        return {}
+    try:
+        return {"route": core.route_question(state["history"], state.get("known", []))}
+    except FEATURE_ERRORS as error:
+        return {"live_reply": error_reply(error)}
+
+
+def resolve(state):
+    """장소 이름을 121곳 목록과 맞추고, 조회하지 않아도 되는 답은 여기서 정합니다."""
+    if state.get("live_reply"):
+        return {}
+    task = state["route"]
+    update = {}
+    if task["action"] == "guide":
+        update["guide_query"] = task["query"]
+        task = task["live"]
+        if task is None:
+            return update
+    if task["action"] == "out_of_scope":
+        return {"live_reply": reply(core.CHAT_OUT_OF_SCOPE_MESSAGE)}
+    if task["action"] == "missing_info":
+        return {"live_reply": reply(f"{task['topic']} {core.CHAT_MISSING_INFO_MESSAGE}".strip())}
+    if task["action"] == "reply":
+        return {"live_reply": reply(task["text"])}
+
+    places = state["places"]
+    chosen = state.get("chosen", {})
+    selected = []
+    for name in task["places"]:
+        matches = [chosen[name]] if name in chosen else core.find_places(name, places)
+        if not matches:
+            text = (
+                f"'{name}'은(는) 조회할 수 있는 서울 주요 장소 {len(places)}곳에 없어요. "
+                "가까운 다른 장소 이름으로 물어봐 주세요."
+            )
+            # 창경궁처럼 실시간 데이터는 없어도 이용 안내 문서에는 있는 곳은 문서에서 한 번 찾아봅니다.
+            if not update and any(palace in name for palace in rag.PALACE_NAMES):
+                return {"guide_query": state["question"], "guide_fallback": text}
+            return {**update, "live_reply": reply(text)}
+        if len(matches) > 1:
+            # 고른 뒤에는 실시간 조회만 이어서 합니다. 이용 안내는 이번에 답합니다.
+            next_task = {"question": state["question"], "route": task, "chosen": chosen}
+            text = f"'{name}'에 해당하는 장소가 {len(matches)}곳이에요. 어디를 볼까요?"
+            return {**update, "live_reply": reply(text, options=matches, query=name, task=next_task)}
+        if matches[0] not in selected:
+            selected.append(matches[0])
+
+    if task["action"] == "access" and len(selected) > 1:
+        # 주차와 따릉이는 순위 기준이 없어 한 곳씩 안내하고, 도로와 지하철은 비교로 넘깁니다.
+        compares_traffic = not task["topics"] or {"도로", "지하철"} & set(task["topics"])
+        if len(selected) > MAX_COMPARE or not compares_traffic:
+            return {**update, "live_reply": reply("가는 방법은 한 번에 한 곳씩 확인할 수 있어요. 어느 장소부터 볼까요?")}
+        task = {"action": "compare", "condition": state["question"]}
+    if len(selected) > MAX_COMPARE:
+        text = f"한 번에 {MAX_COMPARE}곳까지 비교할 수 있어요. {MAX_COMPARE}곳만 골라서 다시 물어봐 주세요."
+        return {**update, "live_reply": reply(text)}
+    return {**update, "selected": selected, "route": task}
+
+
+def next_steps(state):
+    """할 일이 둘이면 둘 다 돌려줍니다. LangGraph가 같은 단계에서 동시에 실행합니다."""
+    steps = []
+    if state.get("guide_query"):
+        steps.append("guide")
+    if state.get("selected"):
+        steps.append("live")
+    return steps or ["finish"]
+
+
+def answer_guide(state):
+    try:
+        note = GUIDE_ONLY_NOTE if state.get("selected") or state.get("live_reply") else ""
+        result = guide_graph.invoke({"query": state["guide_query"], "user_text": state["question"], "note": note})
+    except FEATURE_ERRORS as error:
+        return {"guide_reply": error_reply(error)}
+    if result["answer"]:
+        return {"guide_reply": reply(result["answer"], kind="guide", evidence=rag.evidence_cards(result["evidence"]))}
+    return {"guide_reply": reply(state.get("guide_fallback") or rag.NOT_FOUND_MESSAGE, kind="guide", evidence=[])}
+
+
+def fetch_live(state):
+    """한 곳 판단은 조회만 하고 설명은 finish에서 씁니다. 문을 닫았는지 이용 안내 답을 보고 써야 하기 때문입니다."""
+    task, selected = state["route"], state["selected"]
+    place = selected[0]
+    try:
+        if task["action"] == "access":
+            question = state["question"]
+            if state.get("guide_query"):  # 입장료처럼 이용 안내에서 답할 말은 빼고 물은 항목만 넘깁니다
+                question = f"{', '.join(task['topics']) or '가는 방법'} 정보를 알려 줘"
+            answer, access = core.feature_access(place["code"], place["name"], task["topics"], question)
+            return {"live_reply": reply(answer, kind="access", place_name=place["name"], access=access)}
+        if len(selected) == 1:
+            return {"citydata": core.get_citydata(place["code"])}
+        comparison, rank_info, summaries = core.feature_2(selected, task["condition"])
+    except FEATURE_ERRORS as error:
+        return {"live_reply": error_reply(error)}
+    if comparison is None:
+        return {"live_reply": reply("장소 데이터를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.", is_error=True)}
+    if comparison.out_of_scope:
+        return {"live_reply": reply(core.CHAT_OUT_OF_SCOPE_MESSAGE)}
+    loaded = {summary["장소명"] for summary in summaries}
+    return {"live_reply": reply(
+        comparison.conclusion,
+        kind="compare",
+        comparison=comparison,
+        rank_info=rank_info,
+        summaries=summaries,
+        failures=[item["name"] for item in selected if item["name"] not in loaded],
+    )}
+
+
+def finish(state):
+    """이용 안내 답을 먼저, 실시간 답을 그다음에 놓습니다."""
+    guide_reply, live_reply = state.get("guide_reply"), state.get("live_reply")
+    if state.get("citydata"):
+        place = state["selected"][0]
+        guide_answer = guide_reply["text"] if guide_reply and guide_reply.get("evidence") else ""
+        try:
+            answer, summary, forecasts, *_ = core.feature_1(
+                place["code"], place["name"], state["question"], state["citydata"], guide_answer
+            )
+            live_reply = reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
+        except FEATURE_ERRORS as error:
+            live_reply = error_reply(error)
+    return {"replies": [item for item in (guide_reply, live_reply) if item]}
+
+
+def build_chat_graph():
+    graph = StateGraph(ChatState)
+    graph.add_node("route", route)
+    graph.add_node("resolve", resolve)
+    graph.add_node("guide", answer_guide)
+    graph.add_node("live", fetch_live)
+    graph.add_node("finish", finish)
+    graph.add_edge(START, "route")
+    graph.add_edge("route", "resolve")
+    graph.add_conditional_edges("resolve", next_steps, ["guide", "live", "finish"])
+    # guide와 live는 같은 단계에서 끝나므로 finish는 둘이 모두 끝난 뒤 한 번만 실행됩니다.
+    graph.add_edge("guide", "finish")
+    graph.add_edge("live", "finish")
+    graph.add_edge("finish", END)
+    return graph.compile()
+
+
+chat_graph = build_chat_graph()

@@ -18,6 +18,7 @@ from openai import RateLimitError
 
 import core
 import rag
+from chat_graph import guide_graph
 
 EVAL_DIR = Path(__file__).resolve().parent / "eval"
 WAITS = (5, 10, 20, 40)  # 요청 한도(429)에 걸렸을 때 차례로 기다릴 초
@@ -66,14 +67,19 @@ def run_golden(golden):
     route = retry(core.route_question, [{"role": "user", "text": question}])
     row = {"id": golden["id"], "질문": question, "기능": route["action"], "검색": [], "근거": [], "답": ""}
     if route["action"] == "guide":
-        documents = [document for document, _ in retry(rag.search_guides, route["query"])]
-        answer, evidence = retry(rag.feature_guide, route["query"], question, datetime.fromisoformat(golden["now"]))
-        titles = {guide["title"]: guide_id for guide_id, guide in rag.GUIDES.items()}
+        result = retry(guide_graph.invoke, {
+            "query": route["query"], "user_text": question, "now": datetime.fromisoformat(golden["now"]),
+        })
+        # 요금처럼 코드가 답하면 그래프가 검색을 건너뛰므로, 검색 점수를 위해 따로 찾습니다.
+        documents = result["documents"] or [document for document, _ in retry(rag.search_guides, route["query"])]
+        answer = result["answer"] or rag.NOT_FOUND_MESSAGE
         row.update({
             "검색 문장": route["query"],
             "검색": [document_id(document) for document in documents],
-            "근거": [f"{titles[item['문서']]}-{item['문단']}" for item in evidence],
+            "근거": [document_id(document) for document in result["evidence"]],
             "답": answer,
+            "다시 찾음": result["rewrites"],
+            "실시간도 조회": bool(route["live"]),
             "문맥": [document.page_content for document in documents],
         })
     refused = row["답"] == rag.NOT_FOUND_MESSAGE

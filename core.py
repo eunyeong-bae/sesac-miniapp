@@ -89,17 +89,30 @@ SearchGuide는 이용 안내 문서를 검색합니다. 문서에 답이 있는�
 - 나들이와 전혀 관계없는 질문(주식, 코딩 등)이나 서울 밖 장소를 물을 때만 OutOfScope를 씁니다.
 - 이미 조회한 장소에 대해 옷차림, 우산, 마스크, 아이 동반처럼 날씨나 혼잡도로 조언할 수 있는 질문을 하면 GiveAdvice를 씁니다. 해도 되는지, 가지고 들어가도 되는지 같은 규칙 질문에는 쓰지 않습니다.
 - "서울 지금 비 와?"처럼 장소를 말하지 않고 날씨, 미세먼지, 혼잡도, 추천, 주차, 지하철, 따릉이를 물으면 AskPlace를 씁니다.
+- 한 번에 두 가지를 물으면 도구도 두 개 고릅니다. 예를 들어 문을 열었는지와 사람이 많은지를 함께 물으면 SearchGuide와 CheckPlace를 씁니다.
 - 앞 대화에서 비슷한 질문에 답했더라도 새 질문마다 도구를 다시 고릅니다.
 
 [출력 형식]
 - 항상 도구를 고릅니다. 직접 답을 쓰지 않습니다."""
+
+# 이용 안내와 실시간 상황을 함께 물었을 때만 질문 뒤에 붙입니다.
+GUIDE_ANSWER_NOTE = """
+
+사용자에게 이미 보여 준 이용 안내 답: {answer}
+- 이용 안내는 이미 답했으니 다시 설명하지 말고, 실시간 데이터로 답할 부분만 답합니다."""
+CLOSED_NOTE = """
+- 이용 안내 답에서 지금 문을 닫았거나 들어갈 수 없다고 했으면, 지금 가기 좋다고 하지 말고 들어갈 수 없다는 점을 먼저 말합니다."""
 
 OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 조건입니다."
 CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 어려워요. 가고 싶은 서울 장소를 알려 주시면 지금 가기 좋은지 확인해 드릴게요."
 CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 오늘 날씨와 예보, 미세먼지, 추천 방문 시간, 가는 방법(도로, 지하철, 주차, 따릉이)과 고궁·한강공원 이용 안내를 알려 드릴 수 있어요."
 FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 데이터는 오늘 것만 안내합니다
 LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
+# 이용 안내를 묻는 말입니다. 실시간 질문과 섞이면 모델이 문서 검색을 빠뜨리기도 해서 코드로 한 번 더 봅니다.
+GUIDE_WORD_PATTERN = re.compile(r"입장료|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
+OPENING_HOURS_PATTERN = re.compile(r"\d{1,2}:\d{2}|\d{1,2}시|쉬는\s*(?:날|요일)")  # 이용 안내 답에 관람 시간이 있는지 봅니다
 TODAY_PATTERN = re.compile(r"오늘|지금")
+LIVE_WORD_PATTERN = re.compile(r"날씨|비\s*(?:와|오|안)|붐|사람\s*많|혼잡|미세먼지")
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 # 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
@@ -617,20 +630,28 @@ def feature_access(place_code, place_name, topics=(), question=""):
     return answer, access
 
 
-def feature_1(place_code, place_name, question=""):
-    citydata = get_citydata(place_code)
+def feature_1(place_code, place_name, question="", citydata=None, guide_answer=""):
+    """장소 하나가 지금 가기 좋은지 판단합니다. 챗봇은 먼저 조회한 citydata와 이용 안내 답을 함께 넘깁니다."""
+    citydata = citydata or get_citydata(place_code)
     summary = summarize_citydata(place_name, citydata)
     forecasts, recommendation = summarize_forecasts(citydata)
     if recommendation:
         summary.update(recommendation)
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
     summary.update(summarize_weather_forecast(citydata, with_hours=bool(question)))
+    shown = summary
+    note = GUIDE_ANSWER_NOTE.format(answer=guide_answer) if guide_answer else ""
+    if OPENING_HOURS_PATTERN.search(guide_answer):
+        note += CLOSED_NOTE
+        # 추천 방문 시간은 관람 시간을 모르고 계산하므로, 관람 시간을 안내한 답 뒤에서는 설명에 쓰지 않습니다.
+        shown = {key: value for key, value in summary.items() if not key.startswith("추천")}
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(
             content="아래 실시간 요약 데이터로 지금 나들이하기 좋은지 판단해 주세요.\n"
-            + str(summary)
+            + str(shown)
             + (f"\n사용자 질문: {question}" if question else "")
+            + note
         ),
     ]
     model = ChatUpstage(
@@ -739,7 +760,9 @@ def route_question(history, known_summaries=()):
 
     history는 {"role": "user" 또는 "assistant", "text": 글} 목록입니다.
     action은 check, access, compare, guide, missing_info, out_of_scope, reply 중 하나입니다.
+    이용 안내와 실시간 상황을 함께 물으면 action은 guide이고, live에 실시간 쪽에서 할 일이 들어갑니다.
     """
+    question = history[-1]["text"]
     system = CHAT_SYSTEM_PROMPT
     if known_summaries:
         system += f"\n\n[이미 조회한 데이터]\n{list(known_summaries)}"
@@ -757,12 +780,35 @@ def route_question(history, known_summaries=()):
     # 도구를 꼭 고르게 합니다. 그러지 않으면 앞 대화의 답을 흉내 내어, 문서를 찾지 않고 규칙을 지어냅니다.
     tools = [CheckPlace, CheckAccess, ComparePlaces, SearchGuide, GiveAdvice, AskPlace, MissingInfo, OutOfScope]
     # 주차와 따릉이는 실시간 데이터에 있는데 "주차비"를 이용 요금으로 보고 문서를 찾기도 해서 도구에서 뺍니다.
-    if LIVE_ACCESS_PATTERN.search(history[-1]["text"]):
+    if LIVE_ACCESS_PATTERN.search(question) and not GUIDE_WORD_PATTERN.search(question):
         tools.remove(SearchGuide)
     response = model.bind_tools(tools, tool_choice="required").invoke(messages)
 
+    live = _live_route(response.tool_calls, question)
+    guide_queries = [SearchGuide(**call["args"]).query.strip() for call in response.tool_calls if call["name"] == "SearchGuide"]
+    guide_query = " ".join(dict.fromkeys(query for query in guide_queries if query))
+    has_place = live["action"] in ("check", "access", "compare")
+    if not guide_query and (has_place or live["action"] == "missing_info") and GUIDE_WORD_PATTERN.search(question):
+        missing_places = [place for place in live.get("places", []) if place not in question]
+        guide_query = " ".join([*missing_places, question])
+    if guide_query:
+        # "내일 창덕궁 열어? 비 와?"는 알 수 없는 쪽도 안내하고, "내일 창덕궁 열어?"에는 붙이지 않습니다.
+        is_asked = has_place or (live["action"] == "missing_info" and LIVE_WORD_PATTERN.search(question))
+        return {"action": "guide", "query": guide_query, "live": live if is_asked else None}
+
+    if live["action"] != "reply":
+        return live
+    # 조회한 데이터가 있을 때만 모델이 쓴 조언을 보여 줍니다. 근거 없이 쓴 글은 화면에 내보내지 않습니다.
+    advice = [GiveAdvice(**call["args"]).answer.strip() for call in response.tool_calls if call["name"] == "GiveAdvice"]
+    if known_summaries and any(advice):
+        return {"action": "reply", "text": advice[0]}
+    return live
+
+
+def _live_route(tool_calls, question):
+    """고른 도구에서 실시간 데이터로 할 일을 정합니다. 할 일이 없으면 장소를 되묻는 reply를 돌려줍니다."""
     # 주차나 교통을 물으면 다른 도구보다 먼저 처리합니다.
-    access_calls = [CheckAccess(**call["args"]) for call in response.tool_calls if call["name"] == "CheckAccess"]
+    access_calls = [CheckAccess(**call["args"]) for call in tool_calls if call["name"] == "CheckAccess"]
     if access_calls:
         places = list(dict.fromkeys(call.place.strip() for call in access_calls if call.place.strip()))
         if not places:
@@ -773,18 +819,9 @@ def route_question(history, known_summaries=()):
             "topics": list(dict.fromkeys(topic for call in access_calls for topic in call.topics)),
         }
 
-    # 이용 안내와 실시간 상황을 함께 물으면 이용 안내에 먼저 답하고, 화면에서 나머지를 따로 묻도록 알립니다.
-    guide_queries = [SearchGuide(**call["args"]).query.strip() for call in response.tool_calls if call["name"] == "SearchGuide"]
-    if any(guide_queries):
-        return {
-            "action": "guide",
-            "query": " ".join(dict.fromkeys(query for query in guide_queries if query)),
-            "has_live_question": any(call["name"] in ("CheckPlace", "ComparePlaces") for call in response.tool_calls),
-        }
-
     names = []
     condition = ""
-    for call in response.tool_calls:
+    for call in tool_calls:
         if call["name"] == "CheckPlace":
             names.append(CheckPlace(**call["args"]).place)
         elif call["name"] == "ComparePlaces":
@@ -795,23 +832,18 @@ def route_question(history, known_summaries=()):
 
     # 내일 이후를 물었는데 모델이 조회를 고르면, 오늘 데이터로 답하지 않도록 막습니다.
     # "오늘 주말인데 가도 돼?"처럼 오늘을 묻는 말은 막지 않습니다.
-    question = history[-1]["text"]
     if names and FUTURE_DAY_PATTERN.search(question) and not TODAY_PATTERN.search(question):
         return {"action": "missing_info", "topic": "내일 이후의 날씨와 혼잡도"}
     if names:
         action = "check" if len(names) == 1 else "compare"
         return {"action": action, "places": names, "condition": condition or DEFAULT_CONDITION}
-    for call in response.tool_calls:
+    for call in tool_calls:
         if call["name"] == "MissingInfo":
             topic = MissingInfo(**call["args"]).topic.strip()
             # 조회할 수 있는 항목을 모델이 없는 정보로 고르기도 해서, 그때는 장소를 되묻습니다.
             if any(name in topic for name in ACCESS_TOPICS):
                 return {"action": "reply", "text": CHAT_ASK_PLACE_MESSAGE}
             return {"action": "missing_info", "topic": topic}
-    if any(call["name"] == "OutOfScope" for call in response.tool_calls):
+    if any(call["name"] == "OutOfScope" for call in tool_calls):
         return {"action": "out_of_scope"}
-    # 조회한 데이터가 있을 때만 모델이 쓴 조언을 보여 줍니다. 근거 없이 쓴 글은 화면에 내보내지 않습니다.
-    advice = [GiveAdvice(**call["args"]).answer.strip() for call in response.tool_calls if call["name"] == "GiveAdvice"]
-    if known_summaries and any(advice):
-        return {"action": "reply", "text": advice[0]}
     return {"action": "reply", "text": CHAT_ASK_PLACE_MESSAGE}

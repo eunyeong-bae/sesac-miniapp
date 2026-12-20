@@ -4,11 +4,9 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import requests
 import streamlit as st
-from langchain_core.exceptions import LangChainException
-from openai import APIError
 
+from chat_graph import FEATURE_ERRORS
 from core import ACCESS_TOPICS, KEY_HELP, SeoulAPIError, has_access_info
 from rag import GuideSearchError
 
@@ -42,6 +40,15 @@ def error_text(error):
     return "Solar 에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 누릅니다."
 
 
+def explain_error(error):
+    """기능에서 난 오류를 사용자 안내 문구로 바꿉니다."""
+    if isinstance(error, (SeoulAPIError, GuideSearchError)):
+        return str(error)
+    if isinstance(error, (KeyError, IndexError, ValueError)):  # 답이 예상과 다른 모양일 때
+        return "Solar 가 예상과 다른 응답을 돌려줬습니다. 잠시 뒤 다시 누릅니다."
+    return error_text(error)
+
+
 def call_feature(feature, *inputs, spinner="실시간 데이터와 나들이 판단을 확인하고 있습니다"):
     """키를 확인하고 기능 함수를 호출해 (결과, 오류 안내)를 돌려줍니다. 성공하면 오류 안내가 None입니다."""
     if not os.getenv("SEOUL_API_KEY"):
@@ -51,12 +58,8 @@ def call_feature(feature, *inputs, spinner="실시간 데이터와 나들이 판
     try:
         with st.spinner(spinner):
             return feature(*inputs), None
-    except (SeoulAPIError, GuideSearchError) as error:
-        return None, str(error)
-    except (KeyError, IndexError, ValueError):  # 답이 예상과 다른 모양일 때
-        return None, "Solar 가 예상과 다른 응답을 돌려줬습니다. 잠시 뒤 다시 누릅니다."
-    except (requests.RequestException, APIError, LangChainException) as error:
-        return None, error_text(error)
+    except FEATURE_ERRORS as error:
+        return None, explain_error(error)
 
 
 def run_feature(feature, *inputs):

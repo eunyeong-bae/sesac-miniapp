@@ -1,19 +1,11 @@
 """질문을 받아 장소 판단이나 후보 비교 결과를 대화로 보여 주는 첫 화면입니다."""
 import streamlit as st
 
-from core import (
-    CHAT_MISSING_INFO_MESSAGE,
-    CHAT_OUT_OF_SCOPE_MESSAGE,
-    feature_1,
-    feature_2,
-    feature_access,
-    find_places,
-    load_places,
-    route_question,
-)
-from rag import feature_guide
+from chat_graph import MAX_COMPARE, chat_graph, reply
+from core import load_places
 from views.common import (
     call_feature,
+    explain_error,
     plain_tilde,
     render_access_cards,
     render_guide_evidence,
@@ -30,7 +22,6 @@ EXAMPLE_QUESTIONS = (
     "경복궁에 차 가져가도 돼?",
     "한강공원에 텐트 쳐도 돼?",
 )
-MAX_COMPARE = 3
 
 
 def ask(question, task=None):
@@ -48,109 +39,21 @@ def known_summaries():
     return list(latest.values())[:MAX_COMPARE]
 
 
-def reply(text, **extra):
-    return {"role": "assistant", "text": text, **extra}
-
-
-def answer_check(place, question):
-    result, error = call_feature(feature_1, place["code"], place["name"], question)
-    if error:
-        return reply(error, is_error=True)
-    answer, summary, forecasts, *_ = result
-    return reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
-
-
-def answer_access(place, topics, question):
-    result, error = call_feature(feature_access, place["code"], place["name"], topics, question)
-    if error:
-        return reply(error, is_error=True)
-    answer, access = result
-    return reply(answer, kind="access", place_name=place["name"], access=access)
-
-
-def answer_guide(route, question):
-    result, error = call_feature(
-        feature_guide, route["query"], question, spinner="이용 안내 문서를 찾고 있습니다"
-    )
-    if error:
-        return reply(error, is_error=True)
-    answer, evidence = result
-    if route["has_live_question"]:
-        answer += "\n\n지금 혼잡도와 날씨는 \"지금 경복궁 가도 괜찮아?\"처럼 따로 물어봐 주세요."
-    return reply(answer, kind="guide", evidence=evidence)
-
-
-def answer_compare(selected, condition):
-    result, error = call_feature(feature_2, selected, condition)
-    if error:
-        return reply(error, is_error=True)
-    comparison, rank_info, summaries = result
-    if comparison is None:
-        return reply("장소 데이터를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.", is_error=True)
-    if comparison.out_of_scope:
-        return reply(CHAT_OUT_OF_SCOPE_MESSAGE)
-    loaded = {summary["장소명"] for summary in summaries}
-    return reply(
-        comparison.conclusion,
-        kind="compare",
-        comparison=comparison,
-        rank_info=rank_info,
-        summaries=summaries,
-        failures=[place["name"] for place in selected if place["name"] not in loaded],
-    )
-
-
 def answer_task(task, places):
-    """질문을 분류하고 장소를 확정한 뒤 기능 1이나 기능 2의 결과를 돌려줍니다."""
-    if task["route"] is None:
-        route, error = call_feature(
-            route_question, st.session_state["chat_messages"], known_summaries()
-        )
-        if error:
-            return reply(error, is_error=True)
-        task["route"] = route
-
-    route = task["route"]
-    if route["action"] == "out_of_scope":
-        return reply(CHAT_OUT_OF_SCOPE_MESSAGE)
-    if route["action"] == "missing_info":
-        return reply(f"{route['topic']} {CHAT_MISSING_INFO_MESSAGE}".strip())
-    if route["action"] == "guide":
-        return answer_guide(route, task["question"])
-    if route["action"] == "reply":
-        return reply(route["text"])
-
-    selected = []
-    for query in route["places"]:
-        matches = [task["chosen"][query]] if query in task["chosen"] else find_places(query, places)
-        if not matches:
-            return reply(
-                f"'{query}'은(는) 조회할 수 있는 서울 주요 장소 {len(places)}곳에 없어요. "
-                "가까운 다른 장소 이름으로 물어봐 주세요."
-            )
-        if len(matches) > 1:
-            return reply(
-                f"'{query}'에 해당하는 장소가 {len(matches)}곳이에요. 어디를 볼까요?",
-                options=matches,
-                query=query,
-                task=task,
-            )
-        if matches[0] not in selected:
-            selected.append(matches[0])
-
-    if route["action"] == "access":
-        # 주차와 따릉이는 순위 기준이 없어 한 곳씩 안내하고, 도로와 지하철은 비교로 넘깁니다.
-        compares_traffic = not route["topics"] or {"도로", "지하철"} & set(route["topics"])
-        if 1 < len(selected) <= MAX_COMPARE and compares_traffic:
-            return answer_compare(selected, task["question"])
-        if len(selected) > 1:
-            return reply("가는 방법은 한 번에 한 곳씩 확인할 수 있어요. 어느 장소부터 볼까요?")
-        return answer_access(selected[0], route["topics"], task["question"])
-    if len(selected) == 1:
-        return answer_check(selected[0], task["question"])
-    if len(selected) > MAX_COMPARE:
-        return reply(f"한 번에 {MAX_COMPARE}곳까지 비교할 수 있어요. {MAX_COMPARE}곳만 골라서 다시 물어봐 주세요.")
-    return answer_compare(selected, route["condition"])
+    """그래프를 실행해 화면에 보여 줄 답 목록을 돌려줍니다. 이용 안내와 실시간 상황을 함께 물으면 둘입니다."""
+    messages = st.session_state["chat_messages"]
+    result, error = call_feature(
+        chat_graph.invoke,
+        {**task, "history": messages, "known": known_summaries(), "places": places},
+        spinner="실시간 데이터와 이용 안내를 확인하고 있습니다",
+    )
+    if error:
+        return [reply(error, is_error=True)]
+    replies = []
+    for item in result["replies"]:
+        failure = item.pop("error", None)
+        replies.append({**item, "text": explain_error(failure), "is_error": True} if failure else item)
+    return replies
 
 
 def render_chat_weather():
@@ -238,8 +141,8 @@ render_chat_weather()
 
 if has_task:
     with st.chat_message("assistant"):
-        answer_message = answer_task(st.session_state["chat_task"], all_places)
-    messages.append(answer_message)
+        answers = answer_task(st.session_state["chat_task"], all_places)
+    messages.extend(answers)
     del st.session_state["chat_task"]
     st.rerun()
 
