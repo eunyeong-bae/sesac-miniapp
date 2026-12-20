@@ -423,6 +423,7 @@ CHAT_CASES = [
     {"name": "오늘 날씨 예보 질문", "text": "경복궁 저녁에 비 와?", "action": "check", "places": ["경복궁"]},
     {"name": "내일 날씨 질문", "text": "경복궁 내일 비 와?", "action": "missing_info"},
     {"name": "오늘이 주말인 질문", "text": "오늘 주말인데 경복궁 가도 돼?", "action": "check", "places": ["경복궁"]},
+    {"name": "묻지 않은 입장료", "text": "오늘 주말인데 경복궁 가도돼?", "action": "check", "places": ["경복궁"]},
     {"name": "주차 질문", "text": "경복궁 주차비 얼마야?", "action": "access", "places": ["경복궁"]},
     {"name": "장소 없는 주차 질문", "text": "주차돼?", "action": "reply"},
     {"name": "교통 질문", "text": "강남역 지금 길 막혀?", "action": "access", "places": ["강남역"]},
@@ -530,6 +531,50 @@ def test_temperature_match():
         ("영상", "-1.3도", False), ("1.3도", "-1.3도", False), ("영하", "3도", False), ("영하 5도", "-1.3도", False), ("추움", "-1.3도", False),
     ):
         assert (find_mismatches({"기온": stated}, {"기온": actual}) == []) is matched, (stated, actual)
+
+
+def test_asked_guide_query():
+    """Solar가 검색 문장에 끼워 넣은, 묻지 않은 주제를 빼는지 확인합니다."""
+    for texts, query, expected in (
+        (["오늘 주말인데 경복궁 가도돼?"], "경복궁 오늘 주말 운영 시간 입장료", ""),
+        (["경복궁 입장료 얼마야?", "오늘 주말인데 경복궁 가도 돼?"], "경복궁 오늘 주말 운영 시간 입장료", ""),
+        (["오늘 덕수궁 열었어? 사람 많아?"], "덕수궁 오늘 운영 시간 입장료", "덕수궁 오늘 운영 시간"),
+        (["경복궁 얼마야? 사람 많아?"], "경복궁 입장료 쉬는 날", "경복궁 입장료"),
+        (["경복궁 입장료 얼마야?", "그럼 덕수궁은?"], "덕수궁 입장료", "덕수궁 입장료"),
+        (["경복궁에 강아지 데려가도 돼? 지금 붐벼?"], "경복궁 강아지 동반", "경복궁 강아지 동반"),
+        (["한강에서 치맥해도 돼? 사람 많아?"], "한강공원 치맥", "한강공원 치맥"),
+    ):
+        history = [{"role": "user", "text": text} for text in texts]
+        assert core.asked_guide_query(query, history) == expected, texts
+
+
+def test_focus_on_question():
+    """실시간 질문에는 이용 안내를 찾지 않고, 물은 값만 Solar에 넘기는지 확인합니다."""
+    for question, places, expected in (
+        ("비 오는데 경복궁 가도 될까?", ["경복궁"], True),
+        ("오늘 주말인데 경복궁 가도돼?", ["경복궁"], True),
+        ("오늘 아이랑 덕수궁 가도 돼?", ["덕수궁"], True),
+        ("경복궁에 강아지 데려가도 돼? 지금 사람 많아?", ["경복궁"], False),
+        ("경복궁 가도 돼? 유모차 빌려줘?", ["경복궁"], False),
+        ("한강에서 치맥해도 돼? 지금 붐벼?", ["한강"], False),
+        ("덕수궁 열었어? 사람 많아?", ["덕수궁"], False),
+        ("경복궁 얼마야? 지금 가도 돼?", ["경복궁"], False),
+    ):
+        assert core.is_live_question(question, places) == expected, question
+
+    summary = {
+        "장소명": "서울숲공원", "혼잡도 단계": "보통", "강수 형태": "없음", "기온": "1", "미세먼지 등급": "좋음",
+        "추천 방문 시간": "21:00", "추천 이유": "한산", "오늘 비·눈 예보": "없음",
+    }
+    assert core.focus_summary(summary, "") == core.focus_summary(summary, "지금 서울숲 가도 돼?") == summary
+    assert set(core.focus_summary(summary, "서울숲 사람 많아?")) == {"장소명", "혼잡도 단계"}
+    assert {"혼잡도 단계", "추천 방문 시간"}.isdisjoint(core.focus_summary(summary, "서울숲 저녁에 비 와?"))
+    assert set(core.focus_summary(summary, "서울숲 미세먼지 어때?")) == {"장소명", "미세먼지 등급"}
+    assert set(core.focus_summary(summary, "서울숲 지금 추워?")) == {"장소명", "기온"}
+    quiet = {**summary, "혼잡도 단계": "여유"}
+    assert "추천 방문 시간" not in core.focus_summary(quiet, "서울숲 가도 돼?")
+    assert "추천 방문 시간" in core.focus_summary(quiet, "서울숲 몇 시에 가는 게 좋아?")
+    assert "오늘 비·눈 예보" not in core.focus_summary({**summary, "관람 상태": "입장 마감"}, "경복궁 가도 돼?")
 
 
 def test_guide_rules():
@@ -695,6 +740,8 @@ def main():
     test_find_places()
     test_summarize_access()
     test_temperature_match()
+    test_asked_guide_query()
+    test_focus_on_question()
     test_guide_rules()
     test_chat_graph()
     places = load_place_map()
