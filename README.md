@@ -118,7 +118,7 @@ https://sesac-miniapp-presentation.vercel.app/
 - 적재한 문서: 공식 누리집에서 확인한 사실을 직접 정리한 글 2개
   - 고궁 관람 안내(`data/guide_palace.txt`): [궁능유적본부](https://royal.khs.go.kr/ROYAL/contents/R702000000.do)의 관람 시간, 요금, 규칙, 한복 무료관람 안내
   - 한강공원 이용 안내(`data/guide_hangang.txt`): [미래한강본부](https://hangang.seoul.go.kr)의 그늘막 허용구역, 반려동물 에티켓, 금지행위, 자전거대여점 안내
-- 청크 개수: 30(고궁 16, 한강공원 14). 문단 하나가 청크 하나이고 Supabase의 `outing_chunks` 테이블에 적재
+- 청크 개수: 33(고궁 16, 한강공원 17). 문단 하나가 청크 하나이고 Supabase의 `outing_chunks` 테이블에 적재
 - 동작: 챗봇이 tool calling으로 `SearchGuide`를 고르면 질문과 가까운 문단 4개를 찾아 Solar가 답하고, 답에 쓴 문단 번호와 글을 근거 카드로 보여 줍니다. 근거가 없으면 찾지 못했다고 알리고 확인할 곳을 안내합니다.
 - 실행 화면(답이 있는 질문 2개와 답이 없는 질문 1개의 화면 캡처):
 
@@ -306,3 +306,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-20 | 추천 방문 시간이 고궁 관람 시간을 넘지 않게 수정 | core.py, rag.py, views/common.py, views/place_detail.py, test_app.py, CLAUDE.md | 경복궁과 창덕궁·종묘는 쉬는 날과 달별 입장 마감을 코드로 확인해 들어갈 수 있는 시각에서만 추천. 쉬는 날이거나 마감 뒤면 카드에 "쉬는 날", "입장 마감"을 보여 주고 AI 판단도 들어갈 수 없다고 먼저 안내. 문서의 마감 시각과 상수가 같은지 확인하는 테스트 추가 |
 | 2026-12-20 | 후보 비교 순위에도 고궁 관람 시간을 반영 | core.py, views/common.py, test_app.py, CLAUDE.md, README.md | 쉬는 날, 개장 전, 입장 마감인 고궁은 한산해도 순위 뒤로 보내고 카드에 "지금 입장 불가"를 표시. 모두 들어갈 수 없으면 순위 숫자 없이 다른 장소를 비교하도록 안내. 개장 전에도 들어갈 수 없다고 알리도록 한 곳 판단도 수정. 순위 테스트 추가 |
 | 2026-12-20 | 덕수궁과 창덕궁을 콕 집어 물으면 그 궁의 관람 시간으로 판단 | core.py, chat_graph.py, views/common.py, test_app.py, CLAUDE.md | 서울시 데이터에서 묶인 장소라도 챗봇이 말한 이름의 궁으로 쉬는 날과 입장 마감을 판단. 광화문을 묻거나 목록에서 고르면 순위는 두고 덕수궁이 닫은 것만 카드에 안내 |
+| 2026-12-20 | "한강에서 치맥해도 돼?"에 안 된다고 잘못 답하는 문제 수정 | data/guide_hangang.txt, eval/golden_guide.json, eval/results/, CLAUDE.md, README.md | 공식 누리집에서 확인한 음주 규칙, 배달 음식, 배달존 위치 문단 3개를 안내 문서에 추가하고 골든셋에 3문항 추가 |
