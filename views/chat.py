@@ -80,7 +80,11 @@ def render_message(index, message, is_last):
         st.markdown(plain_tilde(message["text"]))
 
         if message.get("kind") == "check":
-            render_metric_cards(message["summaries"][0], message["forecasts"], key=f"-chat-{index}")
+            summary = message["summaries"][0]
+            render_metric_cards(summary, message["forecasts"], key=f"-chat-{index}")
+            # 고궁은 관람 시간 안에서 고르고 한강공원은 늘 열려 있어, 그 밖의 장소에만 알립니다.
+            if "추천 방문 시간" in summary and "관람 상태" not in summary and "한강공원" not in summary["장소명"]:
+                st.caption("추천 방문 시간에는 운영 시간이 반영되지 않았어요.")
             with st.expander("근거 데이터 보기"):
                 st.json(message["summaries"][0])
         elif message.get("kind") == "access":

@@ -30,12 +30,13 @@ SYSTEM_PROMPT = """
 - 사용자 질문이 함께 오면 그 질문에 먼저 답합니다. 특정 시간의 날씨를 물으면 시간별 날씨 예보에서 찾아 답합니다.
 - "관람 안내"가 있으면 이미 확인된 사실입니다. 지금 들어갈 수 없다고 적혀 있으면 지금 가기 좋다고 하지 말고, 들어갈 수 없다는 점을 먼저 말합니다.
 - 오늘 비나 눈 예보가 있으면 언제인지 알려 줍니다.
-- 지금 혼잡도가 보통 이상이거나 비나 눈이 오고, 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 추천 이유와 함께 안내합니다. 이때 마지막 문장에서 운영 시간을 방문 전에 확인하라고 알려 줍니다.
-- 요약 데이터에 없는 수치나 사실은 만들지 않으며, 정보가 없으면 확인할 수 없다고 말합니다.
+- 추천 방문 시간이 제공되면 추천 이유와 함께 안내합니다.
+- 요약 데이터에 없는 수치나 사실은 만들지 않습니다. 질문한 내용의 정보가 없을 때만 확인할 수 없다고 말합니다.
+- 묻지 않은 내용을 덧붙이지 않습니다. 운영 시간을 확인하라는 말도 쓰지 않습니다.
 
 [출력 형식]
 - 제목 없이 시작합니다. 사용자 질문이 있으면 첫 문장은 그 질문의 답이고, 없으면 지금 가기 좋은지 판단하는 한 문장입니다.
-- 이어서 데이터에 근거한 이유 2~3개를 씁니다.
+- 이어서 제공된 데이터에 근거한 이유를 1~3개 씁니다.
 - 한국어로 작성합니다."""
 
 COMPARISON_SYSTEM_PROMPT = """[역할]
@@ -112,6 +113,30 @@ FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 
 LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
 # 이용 안내를 묻는 말입니다. 실시간 질문과 섞이면 모델이 문서 검색을 빠뜨리기도 해서 코드로 한 번 더 봅니다.
 GUIDE_WORD_PATTERN = re.compile(r"입장료|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
+# Solar는 "가도 돼?"에도 검색 문장에 "운영 시간 입장료"를 끼워 넣습니다. (검색 문장에 끼워 넣는 말, 사용자가 정말 물었을 때 쓰는 말)
+GUIDE_TOPICS = (
+    (re.compile(r"입장료|관람료|입장\s*요금|관람\s*요금|요금|할인|예매"), re.compile(r"입장료|관람료|요금|얼마|무료|공짜|돈(?!덕)|할인|비용|가격|비싸|싸|표|티켓|예매|예약|관람권|\d\s*(?:살|세)|원(?:이|에|으로)")),
+    (re.compile(r"(?:운영|관람|이용|개장|입장)\s*시간|쉬는\s*날|휴무일?|휴관일?|개장\s*여부|입장\s*마감"), re.compile(r"시간|몇\s*시|\d\s*시|언제|쉬|쉰|휴|열|여나|여는|연대|닫|마감|까지|영업|개장|개방|늦|밤|저녁|아침|새벽|야간")),
+)
+VISIT_PATTERN = re.compile(r"(?<![려져])가도\s*(?:돼|되|될|괜찮|좋)|갈\s*만|가기\s*(?:좋|괜찮)|가면\s*(?:돼|되|좋|어때)")
+CROWD_PATTERN = re.compile(r"붐|사람\s*(?:이\s*)?(?:많|적|없|몰)|혼잡|한산|북적|복잡")
+WEATHER_PATTERN = re.compile(r"날씨|기온|온도|비\s*(?:가\s*)?(?:와|오|올|안|내리|예보)|비나|우산|눈\s*(?:이\s*)?(?:와|오|올|안|내리|예보)|추워|추운|춥|더워|더운|덥|흐려|흐린|맑|바람|미세|먼지|공기")
+# 날씨 중 한 가지만 물으면 그 값만 넘깁니다. "날씨 어때?"에는 모두 넘깁니다. (묻는 말, 넘길 항목에 들어 있는 말)
+WEATHER_TOPICS = (
+    (re.compile(r"미세|먼지|공기"), ("미세먼지",)),
+    (re.compile(r"기온|온도|추워|추운|춥|더워|더운|덥"), ("기온", "시간별")),
+    (re.compile(r"비\s*(?:가\s*)?(?:와|오|올|안|내리|예보)|비나|우산|눈\s*(?:이\s*)?(?:와|오|올|안|내리|예보)"), ("강수", "비·눈", "시간별")),
+)
+TIME_PATTERN = re.compile(r"언제|몇\s*시|시간")
+CROWD_KEYS = ("혼잡도 단계", "혼잡도 설명", "인구 정보 기준 시각")
+VISIT_KEYS = ("장소명", "관람 상태", "관람 안내")
+# 장소 이름과 함께 빼고 나면 실시간 질문에는 남는 말이 없습니다. 남는 말이 있어야 이용 안내를 찾습니다.
+LIVE_FILLER_PATTERN = re.compile(
+    r"오늘|지금|현재|이따가?|주말|평일|[월화수목금토일]요일|아침|점심|저녁|오전|오후|밤|낮|이?인데|은데|는데|그런데|근데|"
+    r"아이|애기?|아기|부모님|엄마|아빠|친구|가족|연인|남자친구|여자친구|할머니|할아버지|혼자|이랑|하고|와|과|랑|들|"
+    r"나들이|산책|구경|놀러|정도|많이|너무|조금|좀|혹시|그럼|가도|가면|갈까|가기|갈|가는|만해|만한가|괜찮\S*|좋\S*|어때\S*|어떨까|"
+    r"돼\S*|되\S*|될\S*|않\S*|나을까|나아|날까|은|는|이|가|에|을|를|도|요|냐|니"
+)
 OPENING_HOURS_PATTERN = re.compile(r"\d{1,2}:\d{2}|\d{1,2}시|쉬는\s*(?:날|요일)")  # 이용 안내 답에 관람 시간이 있는지 봅니다
 TODAY_PATTERN = re.compile(r"오늘|지금")
 LIVE_WORD_PATTERN = re.compile(r"날씨|비\s*(?:와|오|안)|붐|사람\s*많|혼잡|미세먼지")
@@ -727,13 +752,13 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
         summary["관람 짧은 안내"] = visit["짧은 안내"]
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
     summary.update(summarize_weather_forecast(citydata, with_hours=bool(question)))
-    shown = summary
+    shown = focus_summary(summary, question)
     note = GUIDE_ANSWER_NOTE.format(answer=guide_answer) if guide_answer else ""
     if OPENING_HOURS_PATTERN.search(guide_answer):
         note += CLOSED_NOTE
         # 관람 시간을 반영하지 못하는 장소(광화문·덕수궁 등)는 추천 방문 시간을 설명에 쓰지 않습니다.
         if visit is None or visit["입장 마감"] is None:
-            shown = {key: value for key, value in summary.items() if not key.startswith("추천")}
+            shown = {key: value for key, value in shown.items() if not key.startswith("추천")}
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(
@@ -866,6 +891,58 @@ def find_places(query, places):
     return sorted(contained, key=lambda place: -len(place["name"]))[:1]
 
 
+def is_live_question(question, places=()):
+    """"비 오는데 경복궁 가도 될까?"처럼 실시간 조회만으로 답하는 질문인지 봅니다. 장소, 날씨, 혼잡도 말을 빼고 남는 말이 없으면 그렇습니다."""
+    if not (VISIT_PATTERN.search(question) or CROWD_PATTERN.search(question) or WEATHER_PATTERN.search(question)):
+        return False
+    rest = question
+    for place in places:
+        rest = rest.replace(place, " ")
+    for pattern in (VISIT_PATTERN, CROWD_PATTERN, WEATHER_PATTERN, LIVE_FILLER_PATTERN):
+        rest = pattern.sub(" ", rest)
+    return not re.search(r"[가-힣]{2}", rest)
+
+
+def focus_summary(summary, question):
+    """질문이 묻는 값만 남깁니다. 모두 넘기면 Solar가 "사람 많아?"에도 날씨와 추천 시간까지 설명합니다."""
+    asks_visit = not question or VISIT_PATTERN.search(question)
+    asks_time = TIME_PATTERN.search(question)
+    asks_crowd, asks_weather = CROWD_PATTERN.search(question), WEATHER_PATTERN.search(question)
+    shown = summary
+    if not asks_visit and not asks_time and bool(asks_crowd) != bool(asks_weather):
+        if asks_crowd:
+            shown = {key: value for key, value in summary.items() if key in CROWD_KEYS[:2] + VISIT_KEYS}
+        else:
+            shown = {key: value for key, value in summary.items() if key not in CROWD_KEYS and not key.startswith("추천")}
+            words = [word for pattern, names in WEATHER_TOPICS if pattern.search(question) for word in names]
+            if words and "날씨" not in question:
+                shown = {key: value for key, value in shown.items() if key in VISIT_KEYS or any(word in key for word in words)}
+    # 지금도 한산하고 비가 오지 않으면 추천 시간은 카드로만 보여 줍니다.
+    if summary.get("혼잡도 단계") == "여유" and summary.get("강수 형태") == "없음" and not asks_time:
+        shown = {key: value for key, value in shown.items() if not key.startswith("추천")}
+    # 시간별 예보는 날씨나 시간을 물었을 때만, 오늘 더 들어갈 수 없는 고궁의 예보는 날씨를 물었을 때만 넘깁니다.
+    is_over = summary.get("관람 상태") in ("쉬는 날", "입장 마감")
+    if not asks_weather and (is_over or not asks_time):
+        shown = {key: value for key, value in shown.items() if key != "시간별 날씨 예보" and not (is_over and key == "오늘 비·눈 예보")}
+    return shown
+
+
+def asked_guide_query(query, history):
+    """검색 문장에서 사용자가 묻지 않은 주제를 뺍니다. 물은 주제가 하나도 남지 않으면 빈 글을 돌려줍니다."""
+    question = history[-1]["text"]
+    said = question
+    if not VISIT_PATTERN.search(question):
+        # "그럼 덕수궁은?"처럼 이어 물으면 바로 앞 질문의 주제를 가리킵니다.
+        said = " ".join([message["text"] for message in history if message["role"] == "user"][-2:])
+    found = [(added, asked) for added, asked in GUIDE_TOPICS if added.search(query)]
+    unasked = [added for added, asked in found if not asked.search(said)]
+    if unasked and len(unasked) == len(found):
+        return ""
+    for added in unasked:
+        query = added.sub(" ", query)
+    return " ".join(query.split())
+
+
 def route_question(history, known_summaries=()):
     """대화를 보고 할 일을 고릅니다. 장소 상황은 답하지 않고 어떤 기능을 쓸지만 정합니다.
 
@@ -899,6 +976,12 @@ def route_question(history, known_summaries=()):
     guide_queries = [SearchGuide(**call["args"]).query.strip() for call in response.tool_calls if call["name"] == "SearchGuide"]
     guide_query = " ".join(dict.fromkeys(query for query in guide_queries if query))
     has_place = live["action"] in ("check", "access", "compare")
+    if guide_query:
+        # 실시간 쪽에서 답할 수 있을 때만 문서 검색을 통째로 뺍니다. 그렇지 않으면 답할 것이 없어집니다.
+        if has_place and is_live_question(question, live["places"]):
+            guide_query = ""
+        else:
+            guide_query = asked_guide_query(guide_query, history) or ("" if has_place else guide_query)
     if not guide_query and (has_place or live["action"] == "missing_info") and GUIDE_WORD_PATTERN.search(question):
         missing_places = [place for place in live.get("places", []) if place not in question]
         guide_query = " ".join([*missing_places, question])
