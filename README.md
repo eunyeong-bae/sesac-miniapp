@@ -43,7 +43,7 @@ https://sesac-miniapp-presentation.vercel.app/
 
 - summarize_citydata: 서울시 응답에서 혼잡도와 날씨 필드만 뽑아 요약합니다. 응답 전체를 넣으면 토큰이 크게 늘고 모델이 엉뚱한 값을 근거로 쓸 수 있어, 필요한 값만 넘깁니다.
 - feature_1: 요약 데이터와 SYSTEM_PROMPT를 SystemMessage·HumanMessage로 만들어 ChatUpstage로 호출합니다. 프롬프트를 역할·배경·할 일·출력 형식으로 나누고, "요약 데이터에 없는 사실을 만들지 않는다"는 규칙으로 환각을 줄였습니다.
-- rank_places: 비 여부 → 혼잡도 순으로 순위를 계산하고, 같으면 공동 순위(1, 1, 3)로 처리합니다. 순위 판단을 LLM에서 코드로 옮겨 실행마다 결과가 같습니다.
+- rank_places: 지금 들어갈 수 없는 고궁을 뒤로 보낸 뒤 비 여부 → 혼잡도 순으로 순위를 계산하고, 같으면 공동 순위(1, 1, 3)로 처리합니다. 순위 판단을 LLM에서 코드로 옮겨 실행마다 결과가 같습니다.
 - feature_2 / CompareResult: with_structured_output으로 장소별 설명(comment)과 총평(conclusion), 범위 밖 여부(out_of_scope)를 스키마 데이터로 받습니다.
 
 ### 테스트 결과
@@ -304,3 +304,5 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-19 | 다섯 곳(4대궁과 종묘) 요금 합계가 10,000원으로 틀리게 나오는 문제 수정 | rag.py, test_app.py, eval/results/, CLAUDE.md, README.md | "4대궁", "다섯 곳"처럼 묶어 부르는 말도 코드가 계산(9,000원). Solar의 답에 문서에 없는 금액이 있으면 그 문장을 빼고 근거를 확인하도록 안내. 틀렸던 질문을 테스트에 추가. 기온을 "영하"라고 말한 맞는 답을 틀렸다고 보던 판정도 수정 |
 | 2026-12-20 | LangGraph로 실시간 조회와 문서 검색을 함께 실행 | chat_graph.py, core.py, rag.py, views/chat.py, views/common.py, evaluate_guide.py, test_app.py, pyproject.toml, uv.lock, eval/results/, CLAUDE.md, README.md | 이용 안내와 실시간 상황을 함께 물으면 둘 다 답하도록 챗봇 흐름을 그래프로 변경. 문서에서 못 찾으면 검색 문장을 바꿔 한 번 다시 찾기. 문을 닫은 시간에는 추천 방문 시간을 설명에서 제외. 함께 묻는 질문 4개와 그래프 길 고르기 테스트 추가 |
 | 2026-12-20 | 추천 방문 시간이 고궁 관람 시간을 넘지 않게 수정 | core.py, rag.py, views/common.py, views/place_detail.py, test_app.py, CLAUDE.md | 경복궁과 창덕궁·종묘는 쉬는 날과 달별 입장 마감을 코드로 확인해 들어갈 수 있는 시각에서만 추천. 쉬는 날이거나 마감 뒤면 카드에 "쉬는 날", "입장 마감"을 보여 주고 AI 판단도 들어갈 수 없다고 먼저 안내. 문서의 마감 시각과 상수가 같은지 확인하는 테스트 추가 |
+| 2026-12-20 | 후보 비교 순위에도 고궁 관람 시간을 반영 | core.py, views/common.py, test_app.py, CLAUDE.md, README.md | 쉬는 날, 개장 전, 입장 마감인 고궁은 한산해도 순위 뒤로 보내고 카드에 "지금 입장 불가"를 표시. 모두 들어갈 수 없으면 순위 숫자 없이 다른 장소를 비교하도록 안내. 개장 전에도 들어갈 수 없다고 알리도록 한 곳 판단도 수정. 순위 테스트 추가 |
+| 2026-12-20 | 덕수궁과 창덕궁을 콕 집어 물으면 그 궁의 관람 시간으로 판단 | core.py, chat_graph.py, views/common.py, test_app.py, CLAUDE.md | 서울시 데이터에서 묶인 장소라도 챗봇이 말한 이름의 궁으로 쉬는 날과 입장 마감을 판단. 광화문을 묻거나 목록에서 고르면 순위는 두고 덕수궁이 닫은 것만 카드에 안내 |
