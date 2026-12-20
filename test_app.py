@@ -577,6 +577,16 @@ def test_focus_on_question():
     assert "오늘 비·눈 예보" not in core.focus_summary({**summary, "관람 상태": "입장 마감"}, "경복궁 가도 돼?")
 
 
+def test_closed_answer():
+    """들어갈 수 없는 고궁은 까닭만 답하고, 혼잡도나 날씨만 물으면 Solar에 맡기는지 확인합니다."""
+    closed = {"관람 상태": "입장 마감", "관람 안내": "마감 안내", "혼잡도 단계": "여유"}
+    for question in ("", "오늘 주말인데 경복궁 가도돼?", "비 오는데 경복궁 가도 될까?", "경복궁 몇 시에 가는 게 좋아?"):
+        assert core.closed_answer(closed, question) == "마감 안내", question
+        assert core.closed_answer({**closed, "관람 상태": "관람 가능"}, question) is None
+    for question in ("경복궁 지금 사람 많아?", "경복궁 날씨 어때?"):
+        assert core.closed_answer(closed, question) is None
+
+
 def test_guide_rules():
     """나이와 쉬는 날을 코드가 바르게 계산하는지 확인합니다."""
     assert "20살 내국인은 고궁에 무료로" in rag.free_entry_answer("20살인데 경복궁 입장료 내야 해?")
@@ -742,6 +752,7 @@ def main():
     test_temperature_match()
     test_asked_guide_query()
     test_focus_on_question()
+    test_closed_answer()
     test_guide_rules()
     test_chat_graph()
     places = load_place_map()

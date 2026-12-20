@@ -501,7 +501,7 @@ def palace_visit(place_name, now=None, asked=""):
     visit = {"입장 마감": last_entry, "상태": None, "지금 입장 불가": None, "일부 안내": "", "짧은 안내": f"입장 마감 {last_entry:%H:%M}"}
     if len(closed) == len(palaces):
         visit.update({"상태": "쉬는 날", "지금 입장 불가": "쉬는 날", "짧은 안내": "공휴일이면 열어요"})
-        visit["안내"] = f"오늘은 {weekday}요일이고 {'·'.join(palaces)} 쉬는 날이라 지금은 들어갈 수 없습니다. 공휴일이면 문을 엽니다."
+        visit["안내"] = f"{weekday}요일은 {'·'.join(palaces)} 쉬는 날이라 오늘은 들어갈 수 없습니다. 공휴일이면 문을 엽니다."
     elif now.time() > last_entry:
         visit.update({"상태": "입장 마감", "지금 입장 불가": "입장 마감", "짧은 안내": f"{last_entry:%H:%M}에 마감했어요"})
         visit["안내"] = f"오늘 {'·'.join(palaces)} 입장은 {last_entry:%H:%M}에 마감되어 지금은 들어갈 수 없습니다."
@@ -752,6 +752,8 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
         summary["관람 짧은 안내"] = visit["짧은 안내"]
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
     summary.update(summarize_weather_forecast(citydata, with_hours=bool(question)))
+    if answer := closed_answer(summary, question):
+        return answer, summary, forecasts, summarize_access(place_name, citydata)
     shown = focus_summary(summary, question)
     note = GUIDE_ANSWER_NOTE.format(answer=guide_answer) if guide_answer else ""
     if OPENING_HOURS_PATTERN.search(guide_answer):
@@ -836,13 +838,21 @@ def feature_2(candidates, condition):
 
     rank_info = rank_places(summaries, basis)
     # 순위 기준은 화면에만 씁니다. 함께 넘기면 "입장 가능한 것으로 계산됐어요"처럼 그대로 따라 말합니다.
-    shown_ranks = [{key: value for key, value in place.items() if key != "순위 기준"} for place in rank_info or []]
+    # 들어갈 수 없는 곳은 까닭만 넘겨, 총평이 그곳의 혼잡도나 날씨를 말하지 않게 합니다.
+    blocked_keys = ("장소명", "순위", "지금 입장 불가", "관람 안내")
+    shown_summaries, shown_ranks = (
+        [
+            {key: value for key, value in item.items() if key != "순위 기준" and (not item.get("지금 입장 불가") or key in blocked_keys)}
+            for item in items
+        ]
+        for items in (summaries, rank_info or [])
+    )
     messages = [
         SystemMessage(content=COMPARISON_SYSTEM_PROMPT),
         HumanMessage(
             content=(
                 f"나들이 조건: {condition}\n"
-                f"장소별 실시간 요약 데이터(값이 비어 있으면 제공 정보 없음):\n{summaries}\n"
+                f"장소별 실시간 요약 데이터(값이 비어 있으면 제공 정보 없음):\n{shown_summaries}\n"
                 f"계산된 순위 정보(이 순서를 유지):\n{shown_ranks or '성공한 장소가 1곳이므로 순위 없음'}"
             )
         ),
@@ -854,8 +864,11 @@ def feature_2(candidates, condition):
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
     result = model.with_structured_output(CompareResult).invoke(messages)
-    if result and not result.out_of_scope and (conclusion := blocked_conclusion(summaries)):
-        result.conclusion = conclusion
+    if result and not result.out_of_scope:
+        result.conclusion = blocked_conclusion(summaries) or result.conclusion
+        notices = {summary["장소명"]: summary["관람 안내"] for summary in summaries if summary.get("지금 입장 불가")}
+        for place in result.places:
+            place.comment = notices.get(place.name, place.comment)
     return result, rank_info, summaries
 
 
@@ -925,6 +938,18 @@ def focus_summary(summary, question):
     if not asks_weather and (is_over or not asks_time):
         shown = {key: value for key, value in shown.items() if key != "시간별 날씨 예보" and not (is_over and key == "오늘 비·눈 예보")}
     return shown
+
+
+def closed_answer(summary, question):
+    """오늘 더 들어갈 수 없는 고궁이면 그 까닭만 답합니다. 갈 수 없는 곳이 한산하고 날씨가 좋다는 말은 헷갈리기만 합니다.
+
+    "경복궁 사람 많아?"처럼 가도 되는지가 아니라 혼잡도나 날씨만 물으면 None을 돌려주고 Solar가 답합니다.
+    """
+    if summary.get("관람 상태") not in ("쉬는 날", "입장 마감"):
+        return None
+    if not VISIT_PATTERN.search(question) and (CROWD_PATTERN.search(question) or WEATHER_PATTERN.search(question)):
+        return None
+    return summary["관람 안내"]
 
 
 def asked_guide_query(query, history):
