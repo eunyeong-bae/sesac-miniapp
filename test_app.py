@@ -4,12 +4,14 @@ import csv
 import re
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
 import core
 import rag
+from chat_graph import chat_graph
 from solar import chat
 
 
@@ -381,6 +383,11 @@ CHAT_CASES = [
     {"name": "한강만 말한 규칙 질문", "text": "한강에서 술 마셔도 돼?", "action": "guide"},
     {"name": "장소 없는 이용 안내 질문", "text": "한복 빌려 입고 가면 공짜야?", "action": "guide"},
     {"name": "버스 도착 질문", "text": "경복궁 가는 버스 언제 와?", "action": "missing_info"},
+    # 이용 안내와 실시간 상황을 함께 묻는 질문입니다. live는 실시간 쪽에서 고를 기능입니다.
+    {"name": "운영과 혼잡을 함께 묻는 질문", "text": "지금 경복궁 문 열었어? 사람 많아?", "action": "guide", "live": "check", "places": ["경복궁"]},
+    {"name": "입장료와 주차를 함께 묻는 질문", "text": "경복궁 입장료랑 주차비 알려줘", "action": "guide", "live": "access", "places": ["경복궁"]},
+    {"name": "비교와 입장료를 함께 묻는 질문", "text": "경복궁이랑 덕수궁 중에 어디가 덜 붐벼? 입장료도 알려줘", "action": "guide", "live": "compare", "places": ["경복궁", "덕수궁"]},
+    {"name": "내일 운영과 날씨를 함께 묻는 질문", "text": "내일 창덕궁 열어? 비 와?", "action": "guide", "live": "missing_info"},
     {"name": "주제와 다른 질문", "text": "오늘 오를 주식 추천해 줘", "action": "out_of_scope"},
 ]
 
@@ -411,12 +418,16 @@ def run_chat_case(case):
         route = core.route_question(history, case.get("known", []))
     except Exception as exception:
         return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
+    live = route.get("live") or {}
     matched = (
         route["action"] == case["action"]
-        and set(route.get("places", [])) == set(case.get("places", []))
+        and live.get("action") == case.get("live")
+        and set((live or route).get("places", [])) == set(case.get("places", []))
         and case.get("query_has", "") in route.get("query", "")
     )
     detail = f"검색 문장: {route['query']}" if route["action"] == "guide" else f"장소: {route.get('places', [])}"
+    if live:
+        detail += f", 함께 할 일: {live['action']} {live.get('places', [])}"
     return "예" if matched else "아니요", f"고른 기능: {route['action']}, {detail}"
 
 
@@ -515,6 +526,58 @@ def test_guide_rules():
     assert len({rag.chunk_id(chunk) for chunk in rag.guide_chunks()}) == len(chunks)
 
 
+def test_chat_graph():
+    """Solar와 API 대신 정해 둔 값을 넣어, 그래프가 길을 바르게 고르는지 확인합니다."""
+    place = {"code": "POI008", "name": "경복궁"}
+    chunks = rag.guide_chunks()
+    calls = []
+
+    def fake_feature_1(code, name, question, citydata, guide_answer):
+        calls.append(("판단", guide_answer))
+        return "한산해요.", {"장소명": name}, [], {}
+
+    def fail(*_):
+        raise core.SeoulAPIError("서울시 데이터를 불러오지 못했어요.")
+
+    def run(chosen_route, **extra):
+        calls.clear()
+        with patch.object(core, "route_question", lambda *_: chosen_route):
+            state = {"question": "질문", "history": [], "places": [place, {"code": "A", "name": "홍대 관광특구"}, {"code": "B", "name": "홍대입구역"}]}
+            return chat_graph.invoke({**state, **extra})["replies"]
+
+    check = {"action": "check", "places": ["경복궁"], "condition": ""}
+    with (
+        patch.object(core, "get_citydata", lambda code: {"code": code}),
+        patch.object(core, "feature_1", fake_feature_1),
+        patch.object(rag, "search_guides", lambda query: [(chunks[1 if query == "바꾼 문장" else 0], 1)]),
+        patch.object(rag, "rewrite_query", lambda question, query: calls.append(("다시", query)) or "바꾼 문장"),
+        patch.object(rag, "answer_from_chunks", lambda question, documents, now: ("문을 닫았어요.", documents[:1])),
+    ):
+        both = run({"action": "guide", "query": "운영 시간", "live": check})
+        assert [item["kind"] for item in both] == ["guide", "check"] and calls == [("판단", "문을 닫았어요.")]
+        assert [item["kind"] for item in run(check)] == ["check"] and calls == [("판단", "")]
+        assert [item["kind"] for item in run({"action": "guide", "query": "운영 시간", "live": None})] == ["guide"] and not calls
+
+        # 이름이 여러 곳에 맞으면 이용 안내는 답하고, 고른 뒤에는 실시간 조회만 이어서 합니다.
+        picking = run({"action": "guide", "query": "입장료", "live": {**check, "places": ["홍대"]}})
+        assert picking[0]["kind"] == "guide" and len(picking[1]["options"]) == 2 and picking[1]["task"]["route"]["action"] == "check"
+        picked = run(None, **{**picking[1]["task"], "chosen": {"홍대": place}})
+        assert [item["kind"] for item in picked] == ["check"]
+
+        # 한쪽이 실패해도 다른 쪽은 답합니다.
+        with patch.object(core, "get_citydata", fail):
+            broken = run({"action": "guide", "query": "운영 시간", "live": check})
+            assert broken[0]["kind"] == "guide" and isinstance(broken[1]["error"], core.SeoulAPIError)
+
+        # 첫 문단에서 못 찾으면 검색 문장을 바꿔 한 번만 다시 찾습니다.
+        with patch.object(rag, "answer_from_chunks", lambda question, documents, now: ("답", documents[1:]) if len(documents) > 1 else (None, [])):
+            assert run({"action": "guide", "query": "처음 문장", "live": None})[0]["text"] == "답" and calls == [("다시", "처음 문장")]
+        with patch.object(rag, "answer_from_chunks", lambda *_: (None, [])):
+            assert run({"action": "guide", "query": "처음 문장", "live": None})[0]["text"] == rag.NOT_FOUND_MESSAGE and len(calls) == 1
+            # 121곳에 없는 궁은 문서에서 찾아보고, 거기에도 없으면 장소가 없다고 안내합니다.
+            assert "121곳" not in rag.NOT_FOUND_MESSAGE and "창경궁" in run({**check, "places": ["창경궁"]})[0]["text"]
+
+
 def run_case(places, test_case):
     result = ""
     summary = None
@@ -561,6 +624,7 @@ def main():
     test_summarize_access()
     test_temperature_match()
     test_guide_rules()
+    test_chat_graph()
     places = load_place_map()
     test_cases = [
         {
