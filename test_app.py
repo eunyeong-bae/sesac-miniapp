@@ -190,6 +190,26 @@ def test_rank_places():
     assert core.rank_places([{"장소명": "한 곳", "혼잡도 단계": "여유"}]) is None
 
 
+def test_rank_blocked_palace():
+    """지금 들어갈 수 없는 고궁은 한산해도 뒤로 보내고, 모두 못 들어가면 추천하지 않는지 확인합니다."""
+    closed = {"장소명": "경복궁", "강수 형태": "없음", "혼잡도 단계": "여유", "지금 입장 불가": "입장 마감"}
+    rainy = {"장소명": "북촌", "강수 형태": "비", "혼잡도 단계": "붐빔"}
+    unknown = {"장소명": "서울숲"}
+    ranked = core.rank_places([closed, rainy, unknown])
+    assert [(place["순위"], place["장소명"]) for place in ranked] == [(1, "북촌"), (2, "서울숲"), (3, "경복궁")]
+    assert ranked[0]["순위 기준"] == "지금 입장 가능 → 비 여부 → 혼잡도" and ranked[2]["지금 입장 불가"] == "입장 마감"
+    assert core.rank_places([rainy, unknown])[0]["순위 기준"] == "비 여부 → 혼잡도"
+    both = [closed, {**closed, "장소명": "창덕궁·종묘"}]
+    assert [place["순위"] for place in core.rank_places(both)] == [1, 1]
+    assert "경복궁(입장 마감), 창덕궁·종묘(입장 마감)" in core.blocked_conclusion(both)
+    assert core.blocked_conclusion([closed, rainy]) is None
+
+    for hour, blocked in ((0, "개장 전"), (8, "개장 전"), (9, None), (15, None), (17, "입장 마감")):
+        assert core.palace_visit("경복궁", datetime(2026, 12, 23, hour))["지금 입장 불가"] == blocked, hour
+    assert [core.palace_visit("경복궁", datetime(2026, 12, 23, hour))["곧 마감"] for hour in (12, 14, 15)] == [False, False, True]
+    assert core.palace_visit("경복궁", datetime(2026, 12, 22, 8))["지금 입장 불가"] == "쉬는 날"
+
+
 def test_rank_places_by_traffic():
     """교통 조건이면 비 여부 다음에 도로 상황이나 지하철역을 먼저 보는지 확인합니다."""
     dry = {"강수 형태": "없음"}
@@ -278,8 +298,8 @@ def test_palace_visit_time():
     """고궁은 들어갈 수 있는 시각에서만 추천하고, 쉬는 날과 마감 뒤에는 추천하지 않는지 확인합니다."""
     hours = [(8, "여유", "없음"), (14, "보통", "없음"), (16, "보통", "없음"), (17, "여유", "없음"), (20, "여유", "없음")]
 
-    def pick(place_name, now):
-        visit = core.palace_visit(place_name, now)
+    def pick(place_name, now, asked=""):
+        visit = core.palace_visit(place_name, now, asked)
         data = make_forecast_citydata(hours)
         for item in data["LIVE_PPLTN_STTS"][0]["FCST_PPLTN"]:
             item["FCST_TIME"] = f"{now:%Y-%m-%d}" + item["FCST_TIME"][10:]
@@ -296,9 +316,24 @@ def test_palace_visit_time():
     assert "창덕궁은(는) 쉽니다" in core.palace_visit("창덕궁·종묘", monday.replace(hour=10))["안내"]
     assert pick("광화문·덕수궁", wednesday.replace(hour=10)) == (None, "17:00")
 
+    # 묶인 장소는 콕 집어 물은 궁으로 판단하고, 목록에서 고르면 막지 않고 알리기만 합니다.
+    monday_noon = monday.replace(hour=12)
+    assert pick("광화문·덕수궁", monday_noon, "덕수궁") == ("쉬는 날", None)
+    for asked in ("", "광화문", "광화문·덕수궁"):
+        assert pick("광화문·덕수궁", monday_noon, asked) == (None, "17:00")
+        visit = core.palace_visit("광화문·덕수궁", monday_noon, asked)
+        assert visit["지금 입장 불가"] is None and visit["일부 안내"].startswith("덕수궁은 지금 들어갈 수 없습니다(쉬는 날)")
+    assert core.palace_visit("광화문·덕수궁", wednesday.replace(hour=10)) is None
+    assert pick("광화문·덕수궁", wednesday.replace(hour=19), "덕수궁") == (None, None)
+    assert pick("광화문·덕수궁", wednesday.replace(hour=21), "덕수궁") == ("입장 마감", None)
+    assert pick("창덕궁·종묘", monday_noon, "창덕궁") == ("쉬는 날", None)
+    assert pick("창덕궁·종묘", monday_noon, "종묘") == (None, "14:00")
+    assert pick("창덕궁·종묘", tuesday.replace(hour=10), "종묘") == ("쉬는 날", None)
+    assert pick("창덕궁·종묘", monday_noon, "창덕궁 종묘") == (None, "14:00")
+
     # 문서를 고치고 상수를 잊으면 여기서 걸립니다.
     text = {chunk.metadata["paragraph"]: chunk.page_content for chunk in rag.guide_chunks() if chunk.metadata["guide"] == "palace"}
-    for place_name, paragraph in (("경복궁", 2), ("창덕궁·종묘", 3)):
+    for place_name, paragraph in (("경복궁", 2), ("창덕궁", 3), ("덕수궁", 4)):
         assert re.findall(r"입장은 (\d+:\d+)에", text[paragraph]) == [f"{entry:%H:%M}" for _, entry in core.PALACE_LAST_ENTRY[place_name]]
 
 
@@ -560,7 +595,8 @@ def test_chat_graph():
     chunks = rag.guide_chunks()
     calls = []
 
-    def fake_feature_1(code, name, question, citydata, guide_answer):
+    def fake_feature_1(code, name, question, citydata, guide_answer, asked):
+        assert asked in ("경복궁", "홍대")
         calls.append(("판단", guide_answer))
         return "한산해요.", {"장소명": name}, [], {}
 
@@ -647,6 +683,7 @@ def main():
     test_find_mismatches()
     test_rank_places()
     test_rank_places_by_traffic()
+    test_rank_blocked_palace()
     test_visit_time_with_weather()
     test_palace_visit_time()
     test_find_places()

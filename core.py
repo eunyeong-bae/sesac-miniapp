@@ -2,7 +2,7 @@
 import csv
 import os
 import re
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -28,7 +28,7 @@ SYSTEM_PROMPT = """
 - 제공된 요약 데이터만 근거로 판단합니다.
 - 이유를 쓸 때 혼잡도와 날씨의 수치나 상태를 그대로 다시 나열하지 않습니다.
 - 사용자 질문이 함께 오면 그 질문에 먼저 답합니다. 특정 시간의 날씨를 물으면 시간별 날씨 예보에서 찾아 답합니다.
-- "관람 안내"가 있으면 이미 확인된 사실입니다. 쉬는 날이거나 입장이 마감됐으면 지금 가기 좋다고 하지 말고, 들어갈 수 없다는 점을 먼저 말합니다.
+- "관람 안내"가 있으면 이미 확인된 사실입니다. 지금 들어갈 수 없다고 적혀 있으면 지금 가기 좋다고 하지 말고, 들어갈 수 없다는 점을 먼저 말합니다.
 - 오늘 비나 눈 예보가 있으면 언제인지 알려 줍니다.
 - 지금 혼잡도가 보통 이상이거나 비나 눈이 오고, 추천 방문 시간이 제공된 경우에만, 추천 방문 시간을 추천 이유와 함께 안내합니다. 이때 마지막 문장에서 운영 시간을 방문 전에 확인하라고 알려 줍니다.
 - 요약 데이터에 없는 수치나 사실은 만들지 않으며, 정보가 없으면 확인할 수 없다고 말합니다.
@@ -50,6 +50,7 @@ COMPARISON_SYSTEM_PROMPT = """[역할]
 - 조건이 서울 나들이 장소 선택과 관계없으면 out_of_scope를 true로 설정하고 장소 설명은 비웁니다.
 - 사용자 조건과 제공된 데이터만 근거로 장소를 비교합니다. 비 여부와 혼잡도도 제공된 데이터로만 판단합니다.
 - 순위는 코드가 계산해 함께 제공합니다. 순위를 바꾸거나 새로 매기지 말고 그 순위를 근거로 설명합니다.
+- "지금 입장 불가"가 있는 장소는 지금 들어갈 수 없습니다. 설명에서 그 까닭을 먼저 말하고, 총평에서는 추천하지 않습니다.
 - 데이터에 없는 수치나 사실을 만들지 않습니다. 판단에 필요한 값이 없으면 알 수 없다고 밝힙니다.
 - ✅/❌ 아이콘을 쓰지 않습니다.
 - 한국어로 작성합니다.
@@ -123,11 +124,16 @@ CLOSED_WEEKDAY = {
     "창덕궁": "월", "창경궁": "월", "덕수궁": "월", "조선왕릉": "월", "숭례문": "월",
 }
 PALACE_OPEN = time(9, 0)
-# 궁에 들어가는 것이 목적인 장소만 둡니다. "광화문·덕수궁"은 광장과 길이 늘 열려 있어 넣지 않습니다.
+# 장소마다 들어 있는 궁입니다. 열린 구역은 궁이 닫아도 갈 수 있는 곳입니다.
+PLACE_PALACES = {"경복궁": ("경복궁",), "창덕궁·종묘": ("창덕궁", "종묘"), "광화문·덕수궁": ("덕수궁",)}
+OPEN_AREA = {"광화문·덕수궁": "광화문 주변"}
 # (달 목록, 입장 마감). 종묘의 마감은 문서에 11~1월만 있고 창덕궁과 같아, 창덕궁 시간을 씁니다.
+_CHANGDEOK_LAST_ENTRY = (((1, 11, 12), time(16, 30)), ((2, 3, 4, 5, 9, 10), time(17, 0)), ((6, 7, 8), time(17, 30)))
 PALACE_LAST_ENTRY = {
     "경복궁": (((1, 2, 11, 12), time(16, 0)), ((3, 4, 5, 9, 10), time(17, 0)), ((6, 7, 8), time(17, 30))),
-    "창덕궁·종묘": (((1, 11, 12), time(16, 30)), ((2, 3, 4, 5, 9, 10), time(17, 0)), ((6, 7, 8), time(17, 30))),
+    "창덕궁": _CHANGDEOK_LAST_ENTRY,
+    "종묘": _CHANGDEOK_LAST_ENTRY,
+    "덕수궁": ((tuple(range(1, 13)), time(20, 0)),),
 }
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 # 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
@@ -336,12 +342,14 @@ def _factor_rank(summary, factor):
 
 
 def rank_places(summaries, basis="기본"):
-    """비가 오지 않는 곳, 조건에 맞는 교통 여건, 혼잡도가 낮은 곳 순으로 정렬해 순위를 매깁니다."""
+    """지금 들어갈 수 있는 곳, 비가 오지 않는 곳, 조건에 맞는 교통 여건, 혼잡도가 낮은 곳 순으로 순위를 매깁니다."""
     if len(summaries) <= 1:
         return None
 
     factors = RANK_FACTORS[basis]
     congestion_order = {"여유": 0, "보통": 1, "약간 붐빔": 2, "붐빔": 3}
+    has_blocked = any(summary.get("지금 입장 불가") for summary in summaries)
+    criteria = [*(["지금 입장 가능"] if has_blocked else []), "비 여부", *factors, "혼잡도"]
     ranked = []
     for index, summary in enumerate(summaries):
         rain = _rain_status(summary)
@@ -349,6 +357,7 @@ def rank_places(summaries, basis="기본"):
         congestion_rank = congestion_order.get(congestion)
         is_complete = rain is not None and congestion_rank is not None
         sort_key = (
+            1 if summary.get("지금 입장 불가") else 0,
             0 if is_complete else 1,
             int(rain) if rain is not None else 0,
             *(_factor_rank(summary, factor) for factor in factors),
@@ -362,7 +371,7 @@ def rank_places(summaries, basis="기본"):
     previous_key = None
     previous_rank = None
     for position, (sort_key, summary, rain, congestion) in enumerate(ranked, start=1):
-        comparison_key = sort_key[:-1] if sort_key[0] == 0 else None
+        comparison_key = sort_key[:-1] if sort_key[1] == 0 else None
         if comparison_key is not None and comparison_key == previous_key:
             rank = previous_rank
         else:
@@ -370,10 +379,11 @@ def rank_places(summaries, basis="기본"):
         rank_info.append({
             "장소명": summary.get("장소명", ""),
             "순위": rank,
+            **({"지금 입장 불가": summary["지금 입장 불가"]} if summary.get("지금 입장 불가") else {}),
             "비 여부": rain,
             "혼잡도 단계": congestion,
             **{factor: summary.get(factor) for factor in factors},
-            "순위 기준": " → ".join(["비 여부", *factors, "혼잡도"]),
+            "순위 기준": " → ".join(criteria),
         })
         previous_key = comparison_key
         previous_rank = rank
@@ -444,28 +454,50 @@ def _wet_rank(precipitation):
     return 0 if precipitation == "없음" else 2
 
 
-def palace_visit(place_name, now=None):
-    """고궁이면 오늘 들어갈 수 있는지와 입장 마감을 돌려주고, 아니면 None을 돌려줍니다. 공휴일은 알 수 없어 따로 알립니다."""
-    if place_name not in PALACE_LAST_ENTRY:
+def palace_visit(place_name, now=None, asked=""):
+    """고궁이면 오늘 들어갈 수 있는지와 입장 마감을 돌려주고, 아니면 None을 돌려줍니다. 공휴일은 알 수 없어 따로 알립니다.
+
+    asked는 사용자가 말한 이름입니다. "덕수궁"이나 "창덕궁"이라고 물으면 그 궁만 보고 판단합니다.
+    "광화문·덕수궁"처럼 목록에서 고르면 어디에 가려는지 알 수 없어, 덕수궁이 닫은 것만 알리고 막지 않습니다.
+    """
+    palaces = PLACE_PALACES.get(place_name)
+    if palaces is None:
         return None
     now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
-    last_entry = next(entry for months, entry in PALACE_LAST_ENTRY[place_name] if now.month in months)
     weekday = WEEKDAYS[now.weekday()]
-    palaces = place_name.split("·")
+    open_area = OPEN_AREA.get(place_name)
+    named = tuple(name for name in palaces if name in asked)
+    if named and "광화문" not in asked:
+        palaces, open_area = named, None
+
     closed = [name for name in palaces if CLOSED_WEEKDAY[name] == weekday]
-    visit = {"입장 마감": last_entry, "상태": None, "짧은 안내": f"입장 마감 {last_entry:%H:%M}"}
-    if closed == palaces:
-        visit.update({
-            "상태": "쉬는 날",
-            "짧은 안내": "공휴일이면 열어요",
-            "안내": f"오늘은 {weekday}요일이라 {place_name}이 쉬는 날입니다. 공휴일이면 문을 엽니다.",
-        })
+    last_entry = next(entry for months, entry in PALACE_LAST_ENTRY[palaces[0]] if now.month in months)
+    # "상태"는 오늘 더 들어갈 수 없을 때만 있고, "지금 입장 불가"는 개장 전도 알려 줍니다.
+    visit = {"입장 마감": last_entry, "상태": None, "지금 입장 불가": None, "일부 안내": "", "짧은 안내": f"입장 마감 {last_entry:%H:%M}"}
+    if len(closed) == len(palaces):
+        visit.update({"상태": "쉬는 날", "지금 입장 불가": "쉬는 날", "짧은 안내": "공휴일이면 열어요"})
+        visit["안내"] = f"오늘은 {weekday}요일이고 {'·'.join(palaces)} 쉬는 날이라 지금은 들어갈 수 없습니다. 공휴일이면 문을 엽니다."
     elif now.time() > last_entry:
-        visit.update({"상태": "입장 마감", "짧은 안내": f"{last_entry:%H:%M}에 마감했어요", "안내": f"오늘 입장은 {last_entry:%H:%M}에 마감되어 지금은 들어갈 수 없습니다."})
+        visit.update({"상태": "입장 마감", "지금 입장 불가": "입장 마감", "짧은 안내": f"{last_entry:%H:%M}에 마감했어요"})
+        visit["안내"] = f"오늘 {'·'.join(palaces)} 입장은 {last_entry:%H:%M}에 마감되어 지금은 들어갈 수 없습니다."
     else:
-        visit["안내"] = f"관람은 {PALACE_OPEN:%H:%M}에 시작하고 입장은 {last_entry:%H:%M}에 마감합니다."
+        visit["안내"] = f"{'·'.join(palaces)} 관람은 {PALACE_OPEN:%H:%M}에 시작하고 입장은 {last_entry:%H:%M}에 마감합니다."
+        if now.time() < PALACE_OPEN:
+            visit["지금 입장 불가"] = "개장 전"
+            visit["안내"] = f"아직 문을 열지 않아 지금은 들어갈 수 없습니다. {visit['안내']}"
+        else:
+            visit["안내"] = f"지금 들어갈 수 있습니다. {visit['안내']}"
+            visit["곧 마감"] = datetime.combine(now, last_entry) - now <= timedelta(hours=1)
         if closed:
-            visit["안내"] += f" 오늘은 {weekday}요일이라 {closed[0]}은(는) 쉽니다(공휴일이면 엽니다)."
+            visit["일부 안내"] = f"오늘은 {weekday}요일이라 {closed[0]}은(는) 쉽니다(공휴일이면 엽니다)."
+            visit["안내"] += f" {visit['일부 안내']}"
+
+    if open_area:
+        if not visit["지금 입장 불가"]:
+            return None
+        notice = f"{palaces[0]}은 지금 들어갈 수 없습니다({visit['지금 입장 불가']}). {open_area}은 그대로 다닐 수 있습니다."
+        return {"입장 마감": None, "상태": None, "지금 입장 불가": None, "일부 안내": notice, "안내": notice,
+                "짧은 안내": f"{palaces[0]} {visit['지금 입장 불가']}"}
     return visit
 
 
@@ -479,6 +511,7 @@ def summarize_forecasts(citydata, now=None, visit=None):
     if not isinstance(raw_forecasts, list) or not raw_forecasts:
         return [], None
 
+    last_entry = visit and visit["입장 마감"]
     current_hour = _current_hour(now)
     weather_hours = weather_by_hour(citydata)
     forecasts = []
@@ -508,8 +541,8 @@ def summarize_forecasts(citydata, now=None, visit=None):
         is_today = forecast_time.date() == current_hour.date()
         if is_today and forecast_time >= current_hour and forecast_time.time() < time(22, 0):
             # 마감 시각에 맞춰 가면 놓칠 수 있어 마감보다 이른 시각만 남깁니다.
-            can_enter = visit is None or (
-                visit["상태"] is None and PALACE_OPEN <= forecast_time.time() < visit["입장 마감"]
+            can_enter = last_entry is None or (
+                visit["상태"] is None and PALACE_OPEN <= forecast_time.time() < last_entry
             )
             if congestion in congestion_order and can_enter:
                 precipitation = weather_hours.get(forecast_time, {}).get("강수")
@@ -533,8 +566,8 @@ def summarize_forecasts(citydata, now=None, visit=None):
         kinds = {candidate[-1] for candidate in candidates}
         kind = kinds.pop() if len(kinds) == 1 else "비나 눈"
         reason = f"이 시간에도 {kind} 예보가 있습니다. 남은 시간 내내 {kind} 예보라 피할 수 없어, 가장 한산한 시간을 골랐습니다."
-    if visit:
-        reason += f" 입장이 {visit['입장 마감']:%H:%M}에 마감되어 그때까지의 시간에서 골랐습니다."
+    if last_entry:
+        reason += f" 입장이 {last_entry:%H:%M}에 마감되어 그때까지의 시간에서 골랐습니다."
     recommendation["추천 이유"] = reason
     if precipitation:
         recommendation["추천 시간 비·눈 예보"] = precipitation
@@ -679,17 +712,17 @@ def feature_access(place_code, place_name, topics=(), question=""):
     return answer, access
 
 
-def feature_1(place_code, place_name, question="", citydata=None, guide_answer=""):
-    """장소 하나가 지금 가기 좋은지 판단합니다. 챗봇은 먼저 조회한 citydata와 이용 안내 답을 함께 넘깁니다."""
+def feature_1(place_code, place_name, question="", citydata=None, guide_answer="", asked=""):
+    """장소 하나가 지금 가기 좋은지 판단합니다. 챗봇은 먼저 조회한 citydata, 이용 안내 답, 사용자가 말한 이름(asked)을 함께 넘깁니다."""
     citydata = citydata or get_citydata(place_code)
     summary = summarize_citydata(place_name, citydata)
-    visit = palace_visit(place_name)
+    visit = palace_visit(place_name, asked=asked)
     forecasts, recommendation = summarize_forecasts(citydata, visit=visit)
     if recommendation:
         summary.update(recommendation)
     if visit:
-        # 남은 예측 시각이 없으면 마감 직전입니다.
-        summary["관람 상태"] = visit["상태"] or ("관람 가능" if recommendation or not forecasts else "곧 입장 마감")
+        is_closing = visit.get("곧 마감") and not recommendation
+        summary["관람 상태"] = visit["상태"] or ("곧 입장 마감" if is_closing else "관람 가능")
         summary["관람 안내"] = visit["안내"]
         summary["관람 짧은 안내"] = visit["짧은 안내"]
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
@@ -699,7 +732,7 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
     if OPENING_HOURS_PATTERN.search(guide_answer):
         note += CLOSED_NOTE
         # 관람 시간을 반영하지 못하는 장소(광화문·덕수궁 등)는 추천 방문 시간을 설명에 쓰지 않습니다.
-        if visit is None:
+        if visit is None or visit["입장 마감"] is None:
             shown = {key: value for key, value in summary.items() if not key.startswith("추천")}
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
@@ -742,6 +775,23 @@ def _rank_factor_values(place_name, citydata, basis):
     return {factor: values[factor] for factor in RANK_FACTORS[basis]}
 
 
+def _entry_values(place_name, asked=""):
+    """고궁이면 비교에 쓸 관람 안내를 돌려줍니다. 지금 들어갈 수 없거나 일부만 닫았을 때는 그 까닭을 함께 넣습니다."""
+    visit = palace_visit(place_name, asked=asked)
+    if visit is None:
+        return {}
+    values = {"관람 안내": visit["안내"], "지금 입장 불가": visit["지금 입장 불가"], "일부 안내": visit["일부 안내"]}
+    return {key: value for key, value in values.items() if value}
+
+
+def blocked_conclusion(summaries):
+    """모든 곳이 지금 들어갈 수 없으면 총평을 만들고, 아니면 None을 돌려줍니다. Solar는 그래도 1위를 추천합니다."""
+    if not all(summary.get("지금 입장 불가") for summary in summaries):
+        return None
+    reasons = ", ".join(f"{summary['장소명']}({summary['지금 입장 불가']})" for summary in summaries)
+    return f"지금은 들어갈 수 있는 곳이 없어요: {reasons}. 지금 갈 수 있는 다른 장소와 비교해 보세요."
+
+
 def feature_2(candidates, condition):
     basis = classify_condition(condition)
     summaries = []
@@ -751,6 +801,7 @@ def feature_2(candidates, condition):
             summaries.append({
                 **summarize_citydata(place["name"], citydata),
                 **_rank_factor_values(place["name"], citydata, basis),
+                **_entry_values(place["name"], place.get("asked", "")),
             })
         except (SeoulAPIError, requests.RequestException, KeyError, ValueError):
             continue
@@ -759,13 +810,15 @@ def feature_2(candidates, condition):
         return None, None, summaries
 
     rank_info = rank_places(summaries, basis)
+    # 순위 기준은 화면에만 씁니다. 함께 넘기면 "입장 가능한 것으로 계산됐어요"처럼 그대로 따라 말합니다.
+    shown_ranks = [{key: value for key, value in place.items() if key != "순위 기준"} for place in rank_info or []]
     messages = [
         SystemMessage(content=COMPARISON_SYSTEM_PROMPT),
         HumanMessage(
             content=(
                 f"나들이 조건: {condition}\n"
                 f"장소별 실시간 요약 데이터(값이 비어 있으면 제공 정보 없음):\n{summaries}\n"
-                f"계산된 순위 정보(이 순서를 유지):\n{rank_info if rank_info is not None else '성공한 장소가 1곳이므로 순위 없음'}"
+                f"계산된 순위 정보(이 순서를 유지):\n{shown_ranks or '성공한 장소가 1곳이므로 순위 없음'}"
             )
         ),
     ]
@@ -776,6 +829,8 @@ def feature_2(candidates, condition):
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
     result = model.with_structured_output(CompareResult).invoke(messages)
+    if result and not result.out_of_scope and (conclusion := blocked_conclusion(summaries)):
+        result.conclusion = conclusion
     return result, rank_info, summaries
 
 

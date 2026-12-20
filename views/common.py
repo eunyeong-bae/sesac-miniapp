@@ -217,27 +217,35 @@ def render_guide_evidence(evidence, key=""):
 def render_rank_cards(comparison, rank_info, summaries, key=""):
     """코드가 계산한 순위대로 장소별 카드를 그립니다. 한 화면에 여러 번 그리면 key를 다르게 줍니다."""
     comments = {place.name: place.comment for place in comparison.places}
+    # 묶인 장소에서 일부만 닫았을 때의 안내입니다(예: 광화문·덕수궁에서 덕수궁만 쉬는 날).
+    notices = {summary["장소명"]: summary.get("일부 안내") for summary in summaries}
     display_order = rank_info or [
-        {"장소명": summary["장소명"], "순위": None}
+        {"장소명": summary["장소명"], "순위": None, "지금 입장 불가": summary.get("지금 입장 불가")}
         for summary in summaries
     ]
-    if rank_info:
+    # 모두 들어갈 수 없으면 순위가 뜻이 없어 장소 이름만 보여 줍니다.
+    has_rank = bool(rank_info) and not all(place.get("지금 입장 불가") for place in rank_info)
+    if has_rank:
         st.caption(f"순위 기준: {rank_info[0]['순위 기준']}")
     for index, ranked_place in enumerate(display_order, start=1):
         place_name = ranked_place["장소명"]
         title = (
             place_name
-            if ranked_place["순위"] is None
+            if not has_rank
             else f"{ranked_place['순위']}위 · {place_name}"
         )
         with st.container(key=f"glass-compare-place-{key}{index}"):
             st.markdown(f"### {title}")
-            # 교통 조건이면 순위에 쓴 값을 보여 줍니다. 지하철역은 대부분 있으므로 없는 곳만 표시합니다.
+            # 들어갈 수 없는 고궁을 먼저 알리고, 교통 조건이면 순위에 쓴 값을 보여 줍니다. 지하철역은 대부분 있으므로 없는 곳만 표시합니다.
             facts = []
+            if blocked := ranked_place.get("지금 입장 불가"):
+                facts.append(f"🚫 지금 입장 불가({blocked})")
             if "도로 상황" in ranked_place:
                 facts.append(f"도로 상황 {ranked_place['도로 상황'] or '정보 없음'}")
             if "지하철역" in ranked_place and not ranked_place["지하철역"]:
                 facts.append("지하철역 정보 없음")
             if facts:
                 st.markdown(f"**{' · '.join(facts)}**")
+            if notice := notices.get(place_name):
+                st.caption(f"ℹ️ {notice}")
             st.write(plain_tilde(comments.get(place_name) or "설명을 불러오지 못했어요"))

@@ -162,8 +162,12 @@ def resolve(state):
             next_task = {"question": state["question"], "route": task, "chosen": chosen}
             text = f"'{name}'에 해당하는 장소가 {len(matches)}곳이에요. 어디를 볼까요?"
             return {**update, "live_reply": reply(text, options=matches, query=name, task=next_task)}
-        if matches[0] not in selected:
-            selected.append(matches[0])
+        # "덕수궁"처럼 말한 이름을 함께 넘겨, 묶인 장소에서도 그 궁의 관람 시간으로 판단하게 합니다.
+        same = next((place for place in selected if place["code"] == matches[0]["code"]), None)
+        if same:
+            same["asked"] += f" {name}"
+        else:
+            selected.append({**matches[0], "asked": name})
 
     if task["action"] == "access" and len(selected) > 1:
         # 주차와 따릉이는 순위 기준이 없어 한 곳씩 안내하고, 도로와 지하철은 비교로 넘깁니다.
@@ -237,7 +241,7 @@ def finish(state):
         guide_answer = guide_reply["text"] if guide_reply and guide_reply.get("evidence") else ""
         try:
             answer, summary, forecasts, *_ = core.feature_1(
-                place["code"], place["name"], state["question"], state["citydata"], guide_answer
+                place["code"], place["name"], state["question"], state["citydata"], guide_answer, place["asked"]
             )
             live_reply = reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
         except FEATURE_ERRORS as error:
