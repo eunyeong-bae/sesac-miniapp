@@ -15,7 +15,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 데이터: 서울 열린데이터광장 실시간 도시데이터 API (`citydata`)
 - RAG: Supabase pgvector(`langchain-postgres`), 임베딩 `solar-embedding-2`
 - requests, python-dotenv, pydantic
-- `pydantic`(core.py)과 `openai`(views/common.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
+- LangGraph(`chat_graph.py`): 챗봇 흐름
+- `pydantic`(core.py)과 `openai`(chat_graph.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
   langchain-upstage를 통해 설치된다
 
 ## 폴더 구조
@@ -36,7 +37,14 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
 - 챗봇은 `tool_choice="required"`로 도구를 꼭 고른다. 고르지 않아도 되게 두면 이용 안내 답이 쌓인 대화에서 앞의 답을 흉내 내어
   문서를 찾지 않고 규칙을 지어낸다(2026-12-19 발생). 새 대화만 시험하면 드러나지 않으므로 이어진 대화로도 확인한다
-- `rag.py`: 이용 안내 문서 RAG. `search_guides`(가까운 문단 4개) → `answer_from_chunks`(Solar가 답과 근거 번호를 구조화 출력) → `feature_guide`(화면용 근거 목록).
+- `chat_graph.py`: 챗봇 흐름(LangGraph). `route`(질문 분류) → `resolve`(장소 확정) → `guide`와 `live` 동시 실행 → `finish`. 화면 코드는 넣지 않는다.
+  - `route_question`의 `guide` 반환값은 `live`에 실시간 쪽 할 일을 함께 담는다(없으면 None). 모델이 문서 검색을 빠뜨리면 `GUIDE_WORD_PATTERN`이 보충한다
+  - 한 곳 판단은 `live`에서 조회만 하고 설명은 `finish`에서 이용 안내 답을 넘겨 쓴다. 따로 쓰면 문 닫은 궁을 가기 좋다고 말할 수 있다
+  - 이용 안내 답에 시각이나 쉬는 날이 있으면 추천 방문 시간을 Solar에 넘기지 않는다(관람 시간을 모르고 계산한 값). 카드에는 아직 그대로 보인다
+  - `guide_graph`: 요금 계산 → 검색 → 답변 → 못 찾으면 `rewrite_query`로 한 번만 다시 찾기. `evaluate_guide.py`도 이 그래프를 쓴다
+  - 노드는 오류를 던지지 않고 답의 `error`에 담는다. 한쪽이 실패해도 다른 쪽을 보여 주기 위해서다. 화면에서 `explain_error`가 안내 문구로 바꾼다
+  - 121곳에 없는 궁(창경궁 등)은 문서에서 한 번 찾아보고, 없으면 장소가 없다고 안내한다
+- `rag.py`: 이용 안내 문서 RAG. `search_guides`(가까운 문단 4개) → `answer_from_chunks`(Solar가 답과 근거 번호를 구조화 출력) → `evidence_cards`(화면용 근거 목록).
   근거 번호가 없으면 찾지 못한 것으로 처리한다. 고궁의 쉬는 날(`closed_day_facts`), 나이별 무료 여부(`free_entry_answer`), 후원이나 여러 궁의 요금 합계(`total_fee_answer`)는 코드가 계산한다.
   Solar에 맡기면 맞는 문단을 찾고도 요일과 나이를 거꾸로 비교한다(2026-12-19 발생)
 - 고궁 공통 규칙 문단은 벡터를 만들 때만 `search_text`로 궁 이름을 붙인다. "고궁"이라고만 적힌 문단이 "경복궁 돗자리" 검색에서 밀리기 때문이다.
@@ -45,7 +53,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   문장을 뺀다. Solar가 3,000+3,000+1,000×3을 10,000원이라고 답했다(2026-12-19 발생)
 - `load_guides.py`: `data/guide_*.txt`를 Supabase `outing_chunks` 테이블에 적재. 문서를 고친 뒤 다시 실행한다.
   수업용 `chunks` 테이블과 같은 프로젝트를 쓰므로 다른 테이블은 건드리지 않는다
-- `views/chat.py`: "대화로 물어보기" (기본 페이지). 질문 분류 → 장소 확정 → 기능 1·2 실행 → 카드 표시.
+- `views/chat.py`: "대화로 물어보기" (기본 페이지). `chat_graph` 실행 → 답 목록(1~2개)을 카드로 표시.
   이름에 맞는 장소가 여럿이면 버튼으로 고르게 하고, 대화는 `chat_messages`에 저장해 메뉴를 옮겨도 유지한다
 - `views/place_detail.py`: "한 곳 자세히 보기". 대시보드 카드, 시간대별 혼잡 예측 차트, AI 판단, 날씨 테마
 - `views/compare.py`: "후보 비교 추천". 결과는 "N위 · 장소명" glass 카드 + conclusion 강조
@@ -61,7 +69,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `test_app.py`: 기능 함수를 직접 호출해 requirements.md 테스트 입력 1, 2, 4를 판정하고 결과를 test_log.md 끝에 추가한다.
   Solar는 답변이 말한 값만 뽑고(`extract_answer_values`, 요약 데이터는 보여 주지 않음) 데이터와의 비교는 코드가 한다(`find_mismatches`).
   Solar에 예/아니요를 맡기면 근거와 결론이 어긋난다(2026-12-16 비 오는 날 발생). 판정을 고치면 일부러 틀린 답변도 넣어 "아니요"가 나오는지 확인한다.
-  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 챗봇 질문 분류 24개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 그래프가 길을 고르는 테스트(`test_chat_graph`, Solar 없이 실행), 챗봇 질문 분류 28개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `eval/golden_guide.json`: 이용 안내 골든셋 25문항(문서에 있음 20, 없음 5). `has`는 답에 있어야 할 말이고 안쪽 목록은 그중 하나면 된다.
   날짜에 따라 답이 바뀌므로 `now`로 시각을 고정한다. 문단 번호가 바뀌면 `doc_ids`도 고친다
 - `evaluate_guide.py`: 골든셋을 챗봇과 같은 순서로 돌려 코드로 채점한다(`uv run python evaluate_guide.py 이름`, 약 25초).
@@ -137,8 +145,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `st.metric` delta에 문자열을 주면 화살표가 어색하게 붙는다. `delta_arrow="off"`로 끈다.
 
 ## 알려진 문제 / 다음 할 일
-- RAG 다음 단계: LangGraph로 실시간 조회와 문서 검색을 함께 실행.
-  지금은 "지금 경복궁 문 열었어? 사람 많아?"처럼 둘을 함께 물으면 한쪽에만 답한다
+- 추천 방문 시간 카드가 고궁의 관람 시간을 모른다. 17시에 닫는 경복궁에도 20:00을 추천한다
+- 안내 문서에 한강공원 음주 규칙이 없어 "한강에서 치맥해도 돼?"에 취사 금지 문단으로 "안 된다"고 잘못 답할 수 있다
 - 고궁의 쉬는 날이 공휴일과 겹치는지는 확인하지 못한다
 - 혼잡도가 여유인데도 "운영 시간 확인" 문장이 붙음 → 코드에서 조건부로 붙이기
 - PAGE_STATE_KEYS 목록 관리 → 키에 페이지 접두사를 붙이고 접두사로 일괄 초기화
