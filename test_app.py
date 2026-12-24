@@ -279,6 +279,12 @@ def test_visit_time_with_weather():
         "추천 이유": "남은 시간 중 가장 한산한 시간입니다.",
     }
 
+    # 새벽은 한산해도 고르지 않고, 9시 이후에서 골랐다고 알립니다.
+    dawn = make_forecast_citydata([(1, "여유", "없음"), (8, "여유", "없음"), (9, "보통", "없음"), (10, "붐빔", "없음")])
+    picked = core.summarize_forecasts(dawn, now=TEST_NOW.replace(hour=0, minute=30))[1]
+    assert picked["추천 방문 시간"] == "09:00" and "오전 9시 이후" in picked["추천 이유"]
+    assert [core.is_outing_time(TEST_NOW.replace(hour=hour, minute=0)) for hour in (0, 8, 9, 21, 22)] == [False, False, True, True, False]
+
     # 이미 지난 시간은 고르지 않습니다.
     assert recommend([(16, "여유", "없음"), (17, "보통", "없음")])["추천 방문 시간"] == "17:00"
 

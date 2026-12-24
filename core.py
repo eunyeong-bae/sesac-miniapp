@@ -539,8 +539,18 @@ def palace_visit(place_name, now=None, asked=""):
     return visit
 
 
+# 새벽은 늘 한산해서, 시간을 막지 않으면 "새벽 1시"를 추천합니다. 밤에만 하는 행사는 events.py의 night_hours가 따로 다룹니다.
+OUTING_START, OUTING_END = time(9, 0), time(22, 0)
+
+
+def is_outing_time(now=None):
+    """지금이 나들이를 권할 만한 시간(오전 9시부터 밤 10시 전까지)인지 알려 줍니다."""
+    now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    return OUTING_START <= now.time() < OUTING_END
+
+
 def summarize_forecasts(citydata, now=None, visit=None):
-    """예측 목록을 차트 데이터로 만들고, 오늘 22시 전에서 비·눈이 없고 가장 한산한 시간을 고릅니다.
+    """예측 목록을 차트 데이터로 만들고, 오늘 9시부터 22시 전까지에서 비·눈이 없고 가장 한산한 시간을 고릅니다.
 
     visit(palace_visit의 결과)가 있으면 궁에 들어갈 수 있는 시각 중에서만 고릅니다.
     """
@@ -577,7 +587,7 @@ def summarize_forecasts(citydata, now=None, visit=None):
             "추천": False,
         })
         is_today = forecast_time.date() == current_hour.date()
-        if is_today and forecast_time >= current_hour and forecast_time.time() < time(22, 0):
+        if is_today and forecast_time >= current_hour and is_outing_time(forecast_time):
             # 마감 시각에 맞춰 가면 놓칠 수 있어 마감보다 이른 시각만 남깁니다.
             can_enter = last_entry is None or (
                 visit["상태"] is None and PALACE_OPEN <= forecast_time.time() < last_entry
@@ -606,6 +616,8 @@ def summarize_forecasts(citydata, now=None, visit=None):
         reason = f"이 시간에도 {kind} 예보가 있습니다. 남은 시간 내내 {kind} 예보라 피할 수 없어, 가장 한산한 시간을 골랐습니다."
     if last_entry:
         reason += f" 입장이 {last_entry:%H:%M}에 마감되어 그때까지의 시간에서 골랐습니다."
+    elif current_hour.time() < OUTING_START:
+        reason += " 새벽과 이른 아침은 빼고 오전 9시 이후에서 골랐습니다."
     recommendation["추천 이유"] = reason
     if precipitation:
         recommendation["추천 시간 비·눈 예보"] = precipitation
