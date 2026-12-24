@@ -17,3 +17,10 @@ __pycache__/
 .playwright-mcp/
 
 reference
+
+# 배포할 때 api/build.py 가 복사하는 파일
+api/core.py
+api/events.py
+api/rag.py
+api/chat_graph.py
+api/data/

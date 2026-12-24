@@ -1,0 +1,113 @@
+"""대화와 행사 API의 응답 모양을 Solar와 서울시 API 없이 확인합니다."""
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+import chat
+import main
+from schemas import ChatResponse
+
+client = TestClient(main.app)
+CORE = main.core
+SUMMARY = {"장소명": "경복궁", "혼잡도 단계": "보통", "기온": "3.1", "추천 방문 시간": "15:00", "인구 정보 기준 시각": "2026-12-25 14:00"}
+EVENT = {
+    "title": "전시", "kind": "전시", "category": "전시/미술", "place": "DDP", "gu": "중구", "start": date(2026, 12, 1),
+    "end": date(2026, 12, 31), "time": "", "is_free": True, "fee": "", "target": "", "image": None, "url": None, "lat": None, "lng": None,
+}
+
+
+@pytest.fixture
+def answer(monkeypatch):
+    """그래프가 돌려줄 답을 정하고, 그래프가 받은 값을 돌려주는 함수를 만듭니다."""
+    received = {}
+
+    def run(*replies, **body):
+        def invoke(state):
+            received.update(state)
+            return {"replies": list(replies)}
+
+        monkeypatch.setattr(chat.chat_graph, "invoke", invoke)
+        monkeypatch.setattr(main, "known_summary", lambda code, period: {"장소명": code})
+        body = {"messages": [{"role": "user", "text": "지금 경복궁 가도 돼?"}], **body}
+        response = client.post("/chat", json=body)
+        assert response.status_code == 200, response.text
+        return ChatResponse(**response.json()), received
+
+    return run
+
+
+def test_check_has_card_source_and_follow_ups(answer):
+    body, _ = answer({"role": "assistant", "text": "좋아요.", "kind": "check", "place_name": "경복궁", "summaries": [SUMMARY], "forecasts": []})
+    reply = body.replies[0]
+    assert (reply.place.code, reply.place.level, reply.place.best_hour) == ("POI008", "보통", 15)
+    assert reply.sources[0].kind == "live" and "14:00" in reply.sources[0].text
+    assert body.known == ["POI008"]
+    assert "경복궁 입장료 얼마야?" in body.follow_ups and "지금 경복궁 가도 돼?" not in body.follow_ups
+
+
+def test_failed_reply_does_not_leak_details(answer):
+    body, _ = answer({"text": "", "error": KeyError("비밀 주소")}, {"text": "", "error": CORE.SeoulAPIError("서울시 안내")})
+    assert [reply.is_error for reply in body.replies] == [True, True]
+    assert "비밀" not in body.replies[0].text and body.replies[1].text == "서울시 안내"
+
+
+def test_options_round_trip(answer):
+    place = next(place for place in main.PLACES.values() if place["name"] == "홍대 관광특구")
+    task = {"question": "홍대 어때?", "route": {"action": "check", "places": ["홍대"], "condition": ""}, "chosen": {}}
+    body, _ = answer({"text": "어디를 볼까요?", "options": [place], "query": "홍대", "task": task})
+    options = body.replies[0].options
+    assert options.places[0].code == place["code"]
+
+    picked = {**options.task.model_dump(by_alias=True), "chosen": {"홍대": place["code"], "없는 곳": "NOPE"}}
+    _, received = answer({"text": "답"}, task=picked, known=["POI008", "NOPE"])
+    assert received["question"] == "홍대 어때?" and received["route"]["places"] == ["홍대"]
+    assert received["chosen"] == {"홍대": place} and received["known"] == [{"장소명": "POI008"}]
+
+
+def test_blocked_ranking_has_no_number(answer):
+    summary = {**SUMMARY, "지금 입장 불가": "쉬는 날"}
+    result = CORE.CompareResult(out_of_scope=False, places=[], conclusion="")
+    rank = [{"장소명": "경복궁", "순위": 1, "지금 입장 불가": "쉬는 날", "순위 기준": "비 여부 → 혼잡도"}]
+    body, _ = answer({"text": "없어요.", "kind": "compare", "comparison": result, "rank_info": rank, "summaries": [summary], "failures": []})
+    ranked = body.replies[0].ranking[0]
+    assert ranked.rank is None and "쉬는 날" in ranked.note and body.replies[0].ranked_by is None
+
+
+def test_events_reply(answer):
+    body, _ = answer({"text": "찾았어요.", "kind": "events", "events": [EVENT], "total": 9, "scope": "오늘 전시"})
+    reply = body.replies[0]
+    assert (reply.events[0].venue, reply.event_total, reply.sources[0].kind) == ("DDP", 9, "event")
+
+
+@pytest.mark.parametrize("messages", [[], [{"role": "user", "text": " "}], [{"role": "assistant", "text": "답"}], [{"role": "user", "text": "가" * 201}]])
+def test_bad_question_is_422(messages):
+    assert client.post("/chat", json={"messages": messages}).status_code == 422
+
+
+def test_places_now_survives_partial_failure(monkeypatch):
+    def fetch(code):
+        if code != "POI083":
+            raise CORE.SeoulAPIError("실패")
+        return {
+            "LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "여유"}],
+            "WEATHER_STTS": [{"PRECPT_TYPE": "없음"}],
+            "EVENT_STTS": [{"EVENT_NM": "전시", "EVENT_PERIOD": "2020-01-01~2999-01-01"}],
+        }
+
+    def load():
+        main.places_now.cache_clear()
+        return {place["code"]: place for place in client.get("/places/now").json()}
+
+    monkeypatch.setattr(CORE, "get_citydata", fetch)
+    monkeypatch.setattr(CORE, "is_outing_time", lambda now=None: False)
+    assert not load()["POI083"]["goodNow"]  # 한밤에는 여유로워도 지금 가라고 하지 않습니다
+    monkeypatch.setattr(CORE, "is_outing_time", lambda now=None: True)
+    places = load()
+    assert places["POI083"]["goodNow"] and places["POI083"]["eventCount"] == 1
+    assert places["POI008"]["level"] is None and not any(place["category"] == "역 주변" for place in places.values())
+
+    main.places_now.cache_clear()
+    monkeypatch.setattr(CORE, "get_citydata", lambda code: (_ for _ in ()).throw(CORE.SeoulAPIError("실패")))
+    assert client.get("/places/now").status_code == 503
+    main.places_now.cache_clear()
