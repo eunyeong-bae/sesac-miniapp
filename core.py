@@ -98,6 +98,13 @@ SearchGuide는 이용 안내 문서를 검색합니다. 문서에 답이 있는�
 [출력 형식]
 - 항상 도구를 고릅니다. 직접 답을 쓰지 않습니다."""
 
+# 행사를 물었을 때만 도구 목록과 함께 덧붙입니다. 늘 넣으면 다른 질문의 분류가 달라질 수 있습니다.
+CHAT_EVENT_NOTE = """
+
+[행사 질문]
+- 전시, 공연, 축제, 행사, 체험을 묻거나 앞에서 찾은 행사의 조건을 바꿔 다시 물으면 SearchGuide 대신 FindEvents를 씁니다. 내일이나 주말의 행사도 찾을 수 있습니다.
+- 행사와 함께 지금의 혼잡도, 날씨, 교통도 물었을 때만 다른 도구를 같이 고릅니다."""
+
 # 이용 안내와 실시간 상황을 함께 물었을 때만 질문 뒤에 붙입니다.
 GUIDE_ANSWER_NOTE = """
 
@@ -111,6 +118,7 @@ CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 �
 CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 오늘 날씨와 예보, 미세먼지, 추천 방문 시간, 가는 방법(도로, 지하철, 주차, 따릉이)과 고궁·한강공원 이용 안내를 알려 드릴 수 있어요."
 FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 데이터는 오늘 것만 안내합니다
 LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
+ACCESS_WORD_PATTERN = re.compile(r"어떻게\s*가|지하철|막혀|막히|교통")
 # 이용 안내를 묻는 말입니다. 실시간 질문과 섞이면 모델이 문서 검색을 빠뜨리기도 해서 코드로 한 번 더 봅니다.
 GUIDE_WORD_PATTERN = re.compile(r"입장료|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
 # Solar는 "가도 돼?"에도 검색 문장에 "운영 시간 입장료"를 끼워 넣습니다. (검색 문장에 끼워 넣는 말, 사용자가 정말 물었을 때 쓰는 말)
@@ -118,6 +126,9 @@ GUIDE_TOPICS = (
     (re.compile(r"입장료|관람료|입장\s*요금|관람\s*요금|요금|할인|예매"), re.compile(r"입장료|관람료|요금|얼마|무료|공짜|돈(?!덕)|할인|비용|가격|비싸|싸|표|티켓|예매|예약|관람권|\d\s*(?:살|세)|원(?:이|에|으로)")),
     (re.compile(r"(?:운영|관람|이용|개장|입장)\s*시간|쉬는\s*날|휴무일?|휴관일?|개장\s*여부|입장\s*마감"), re.compile(r"시간|몇\s*시|\d\s*시|언제|쉬|쉰|휴|열|여나|여는|연대|닫|마감|까지|영업|개장|개방|늦|밤|저녁|아침|새벽|야간")),
 )
+EVENT_PATTERN = re.compile(r"행사|(?<!오)전시|공연|축제|페스티벌|콘서트|뮤지컬|연극|미술전|특별전|볼거리|타종|스케이트장")
+NAMED_EVENT_PATTERN = re.compile(r"타종|스케이트장")  # 종류가 아니라 이름으로 찾아야 하는 말입니다
+FREE_PATTERN = re.compile(r"무료|공짜|돈\s*안")
 VISIT_PATTERN = re.compile(r"(?<![려져])가도\s*(?:돼|되|될|괜찮|좋)|갈\s*만|가기\s*(?:좋|괜찮)|가면\s*(?:돼|되|좋|어때)")
 CROWD_PATTERN = re.compile(r"붐|사람\s*(?:이\s*)?(?:많|적|없|몰)|혼잡|한산|북적|복잡")
 WEATHER_PATTERN = re.compile(r"날씨|기온|온도|비\s*(?:가\s*)?(?:와|오|올|안|내리|예보)|비나|우산|눈\s*(?:이\s*)?(?:와|오|올|안|내리|예보)|추워|추운|춥|더워|더운|덥|흐려|흐린|맑|바람|미세|먼지|공기")
@@ -250,6 +261,15 @@ class SearchGuide(BaseModel):
     """이용 안내 문서를 검색합니다. 입장료, 할인, 운영 시간, 쉬는 날, 예매, 반려동물, 텐트, 돗자리, 음식, 자전거 대여점, 과태료, 맛집, 행사, 역사 질문에 씁니다. 주차비와 주차장은 CheckAccess, 가도 되는지와 가기 좋은지는 CheckPlace를 씁니다."""
 
     query: str = Field(description="검색할 질문입니다. 앞 대화의 장소를 가리키면 장소 이름을 채우고, 사용자가 말한 나이, 날짜, 계절, '지금', '오늘', '내일'은 빼지 않습니다.")
+
+
+class FindEvents(BaseModel):
+    """서울에서 열리는 전시, 공연, 축제, 체험 행사를 찾습니다. 내일이나 주말, 다음 달 행사도 찾을 수 있습니다."""
+
+    place: str = Field(default="", description="사용자가 말한 장소나 자치구 이름입니다. 앞 대화의 장소를 가리키면 그 이름을 씁니다. 없으면 비웁니다.")
+    kind: Literal["전체", "전시", "공연", "축제", "교육·체험"] = Field(default="전체", description="사용자가 말한 행사 종류입니다. 행사라고만 하면 전체입니다.")
+    free: bool = Field(default=False, description="무료 행사만 찾을 때 true입니다.")
+    keyword: str = Field(default="", description="사용자가 말한 작가나 작품, 행사 이름입니다. 장소, 날짜, 종류는 적지 않습니다. 없으면 비웁니다.")
 
 
 class MissingInfo(BaseModel):
@@ -1003,11 +1023,15 @@ def route_question(history, known_summaries=()):
     """대화를 보고 할 일을 고릅니다. 장소 상황은 답하지 않고 어떤 기능을 쓸지만 정합니다.
 
     history는 {"role": "user" 또는 "assistant", "text": 글} 목록입니다.
-    action은 check, access, compare, guide, missing_info, out_of_scope, reply 중 하나입니다.
+    action은 check, access, compare, guide, events, missing_info, out_of_scope, reply 중 하나입니다.
     이용 안내와 실시간 상황을 함께 물으면 action은 guide이고, live에 실시간 쪽에서 할 일이 들어갑니다.
+    행사를 물으면 events에 찾을 조건이 들어갑니다. 행사만 물었으면 action도 events입니다.
     """
     question = history[-1]["text"]
-    system = CHAT_SYSTEM_PROMPT
+    said = [message["text"] for message in history if message["role"] == "user"][-2:]
+    asks_event = bool(EVENT_PATTERN.search(question))
+    can_find_events = any(EVENT_PATTERN.search(text) for text in said)
+    system = CHAT_SYSTEM_PROMPT + (CHAT_EVENT_NOTE if can_find_events else "")
     if known_summaries:
         system += f"\n\n[이미 조회한 데이터]\n{list(known_summaries)}"
     messages = [SystemMessage(content=system)]
@@ -1026,10 +1050,54 @@ def route_question(history, known_summaries=()):
     # 주차와 따릉이는 실시간 데이터에 있는데 "주차비"를 이용 요금으로 보고 문서를 찾기도 해서 도구에서 뺍니다.
     if LIVE_ACCESS_PATTERN.search(question) and not GUIDE_WORD_PATTERN.search(question):
         tools.remove(SearchGuide)
+    if can_find_events:
+        tools.append(FindEvents)
+        if asks_event and SearchGuide in tools and not GUIDE_WORD_PATTERN.search(question):
+            tools.remove(SearchGuide)
     response = model.bind_tools(tools, tool_choice="required").invoke(messages)
 
     live = _live_route(response.tool_calls, question)
-    guide_queries = [SearchGuide(**call["args"]).query.strip() for call in response.tool_calls if call["name"] == "SearchGuide"]
+    event_calls = [FindEvents(**call["args"]) for call in response.tool_calls if call["name"] == "FindEvents"]
+    is_outside = live["action"] == "out_of_scope" and not event_calls  # "부산 축제"처럼 서울 밖을 물은 경우입니다
+    if (asks_event or event_calls) and not is_outside:
+        event_task = _event_task(event_calls, live, [question] if asks_event else said)
+        # 행사만 물었는데 함께 고른 혼잡도 조회나 "내일은 모른다"는 안내는 붙이지 않습니다.
+        asks_live = any(
+            pattern.search(question)
+            for pattern in (VISIT_PATTERN, CROWD_PATTERN, WEATHER_PATTERN, LIVE_ACCESS_PATTERN, ACCESS_WORD_PATTERN)
+        )
+        asks_guide = any(call["name"] == "SearchGuide" for call in response.tool_calls) and GUIDE_WORD_PATTERN.search(question)
+        if not asks_guide and not (asks_live and live["action"] in ("check", "access", "compare", "missing_info")):
+            return {"action": "events", "events": event_task}
+        return {**_guide_or_live(response.tool_calls, live, question, history, known_summaries), "events": event_task}
+    return _guide_or_live(response.tool_calls, live, question, history, known_summaries)
+
+
+def _event_task(calls, live, said):
+    """행사를 찾을 조건입니다. Solar가 끼워 넣은 말이 섞이지 않게, 무료와 검색어는 사용자가 한 말에 있을 때만 씁니다."""
+    call = calls[0] if calls else FindEvents(place=" ".join(live.get("places", [])[:1]))
+    keyword = call.keyword.strip()
+    if not keyword and (named := NAMED_EVENT_PATTERN.search(said[-1])):
+        keyword = named.group()
+    is_said = keyword and _normalize_place(keyword) in _normalize_place(" ".join(said))
+    is_kind = EVENT_PATTERN.fullmatch(keyword) and not NAMED_EVENT_PATTERN.fullmatch(keyword)
+    if is_said and (is_kind or _normalize_place(keyword) in _normalize_place(call.place)):
+        is_said = False
+    place = call.place.strip()
+    if is_said and not place and find_places(keyword, load_places()):  # "DDP 전시"의 DDP를 검색어로 고르기도 합니다
+        place, is_said = keyword, False
+    return {
+        "place": place,
+        "kind": call.kind,
+        "free": call.free and any(FREE_PATTERN.search(text) for text in said),
+        "keyword": keyword if is_said else "",
+        "said": said,
+    }
+
+
+def _guide_or_live(tool_calls, live, question, history, known_summaries):
+    """이용 안내를 찾을지, 실시간 데이터를 조회할지 정합니다."""
+    guide_queries = [SearchGuide(**call["args"]).query.strip() for call in tool_calls if call["name"] == "SearchGuide"]
     guide_query = " ".join(dict.fromkeys(query for query in guide_queries if query))
     has_place = live["action"] in ("check", "access", "compare")
     if guide_query:
@@ -1049,7 +1117,7 @@ def route_question(history, known_summaries=()):
     if live["action"] != "reply":
         return live
     # 조회한 데이터가 있을 때만 모델이 쓴 조언을 보여 줍니다. 근거 없이 쓴 글은 화면에 내보내지 않습니다.
-    advice = [GiveAdvice(**call["args"]).answer.strip() for call in response.tool_calls if call["name"] == "GiveAdvice"]
+    advice = [GiveAdvice(**call["args"]).answer.strip() for call in tool_calls if call["name"] == "GiveAdvice"]
     if known_summaries and any(advice):
         return {"action": "reply", "text": advice[0]}
     return live

@@ -2,7 +2,7 @@
 
 import csv
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 import core
+import events
 import rag
 from chat_graph import chat_graph
 from solar import chat
@@ -459,6 +460,22 @@ CHAT_CASES = [
     {"name": "비교와 입장료를 함께 묻는 질문", "text": "경복궁이랑 덕수궁 중에 어디가 덜 붐벼? 입장료도 알려줘", "action": "guide", "live": "compare", "places": ["경복궁", "덕수궁"]},
     {"name": "내일 운영과 날씨를 함께 묻는 질문", "text": "내일 창덕궁 열어? 비 와?", "action": "guide", "live": "missing_info"},
     {"name": "주제와 다른 질문", "text": "오늘 오를 주식 추천해 줘", "action": "out_of_scope"},
+    # 행사 질문입니다. events는 찾을 조건 가운데 꼭 맞아야 하는 것입니다.
+    {"name": "장소의 행사 질문", "text": "DDP에서 하는 전시 알려줘", "action": "events", "events": {"place": "DDP"}},
+    {"name": "주말 행사 질문", "text": "이번 주말 무료 전시 뭐 있어?", "action": "events", "events": {"place": "", "free": True}},
+    {"name": "이름으로 묻는 행사 질문", "text": "제야의 종 행사 언제야?", "action": "events", "events": {"keyword": "제야의 종"}},
+    {
+        "name": "이어지는 행사 질문",
+        "before": [
+            {"role": "user", "text": "DDP에서 하는 전시 알려줘"},
+            {"role": "assistant", "text": "오늘 DDP 근처에서 열리는 전시 8개를 찾았어요."},
+        ],
+        "text": "무료인 것만",
+        "action": "events",
+        "events": {"place": "DDP", "free": True},
+    },
+    {"name": "혼잡도와 행사를 함께 묻는 질문", "text": "지금 DDP 사람 많아? 전시도 알려줘", "action": "check", "places": ["DDP"], "events": {"place": "DDP"}},
+    {"name": "서울 밖 행사 질문", "text": "내일 부산 축제 알려줘", "action": "out_of_scope"},
 ]
 
 
@@ -494,8 +511,12 @@ def run_chat_case(case):
         and live.get("action") == case.get("live")
         and set((live or route).get("places", [])) == set(case.get("places", []))
         and case.get("query_has", "") in route.get("query", "")
+        and bool(route.get("events")) == ("events" in case)
+        and case.get("events", {}).items() <= route.get("events", {}).items()
     )
     detail = f"검색 문장: {route['query']}" if route["action"] == "guide" else f"장소: {route.get('places', [])}"
+    if route.get("events"):
+        detail += f", 행사 조건: {({key: value for key, value in route['events'].items() if key != 'said' and value})}"
     if live:
         detail += f", 함께 할 일: {live['action']} {live.get('places', [])}"
     return "예" if matched else "아니요", f"고른 기능: {route['action']}, {detail}"
@@ -656,6 +677,61 @@ def test_guide_rules():
     assert len({rag.chunk_id(chunk) for chunk in rag.guide_chunks()}) == len(chunks)
 
 
+def test_events():
+    """행사를 묻는 때를 날짜로 바꾸고, 장소와 종류로 거르는지 확인합니다."""
+    friday = date(2026, 12, 25)
+    for text, start, end in (
+        ("이번 주말", date(2026, 12, 26), date(2026, 12, 27)),
+        ("다음 주말", date(2027, 1, 2), date(2027, 1, 3)),
+        ("다음 주", date(2026, 12, 28), date(2027, 1, 3)),
+        ("내일", date(2026, 12, 26), date(2026, 12, 26)),
+        ("12월 31일", date(2026, 12, 31), date(2026, 12, 31)),
+        ("1월에", date(2027, 1, 1), date(2027, 1, 31)),
+        ("다음 달", date(2027, 1, 1), date(2027, 1, 31)),
+        ("새해 첫날", date(2027, 1, 1), date(2027, 1, 1)),
+        ("크리스마스", friday, friday),
+    ):
+        assert events.asked_period(text, friday)[:2] == (start, end), text
+    assert events.asked_period("주말", date(2026, 12, 27))[:2] == (date(2026, 12, 27), date(2026, 12, 27))
+    assert events.asked_period("전시 알려줘", friday) is None
+
+    def row(title, category, place, start, end, free="무료", lat="37.567", lng="127.010"):
+        return {"TITLE": title, "CODENAME": category, "PLACE": place, "GUNAME": "중구", "IS_FREE": free,
+                "STRTDATE": f"{start} 00:00:00.0", "END_DATE": f"{end} 00:00:00.0", "LAT": lat, "LOT": lng}
+
+    loaded = events.parse_events([
+        row("끝난 전시", "전시/미술", "DDP", "2026-01-01", "2026-12-24"),
+        row("근처 전시", "전시/미술", "갤러리", "2026-12-20", "2026-12-26", free="유료"),
+        row("긴 전시", "전시/미술", "DDP 1관", "2026-01-01", "2027-12-31"),
+        row("먼 전시", "전시/미술", "미술관", "2026-12-01", "2027-12-31", lat="37.65", lng="127.07"),
+        row("타종행사", "축제-시민화합", "보신각", "2026-12-31", "2027-01-01"),
+        row("강좌", "교육/체험", "DDP", "2026-12-01", "2026-12-31"),
+        row("뮤지컬", "뮤지컬/오페라", "대학로", "2027-01-05", "2027-01-06"),
+    ], friday)
+    places = [{"code": "POI083", "name": "DDP(동대문디자인플라자)", "lat": 37.567, "lng": 127.01}]
+
+    def titles(*said, **task):
+        task = {"place": "", "kind": "전체", "free": False, "keyword": "", "said": list(said), **task}
+        return [event["title"] for event in events.find_events(loaded, task, places, friday)[0]]
+
+    assert titles("DDP 전시", place="DDP") == ["긴 전시", "근처 전시"]
+    assert titles("DDP 전시", "무료인 것만", place="DDP", free=True) == ["긴 전시"]
+    assert titles("체험 행사") == ["강좌"] and "강좌" not in titles("행사")
+    assert titles("축제 뭐 있어?") == ["타종행사"] and titles("타종 언제야?", keyword="타종") == ["타종행사"]
+    assert titles("1월 뮤지컬") == ["뮤지컬"] and not titles("뮤지컬")
+
+    for text, expected in (
+        ("18:00 ~ 23:00", "18:00~23:00"),
+        ("2026.12.31.(목) 23:15 ~ 2027.1.1.(금) 00:25", "23:15~00:25"),
+        ("26. 12. 31.(목) 22:00 ~ 27.1.1.(금) 01:00", "22:00~01:00"),
+        ("점등식 행사: 2026. 11. 27. 18:30~19:00 / 경관조성: 매일 17:00~22:00", "17:00~22:00"),
+        ("(일-목) 17:30~22:00 / (금-토) 17:30~22:30", "17:30~22:00"),
+        ("10:00~21:30 (금,토 ~24:30)", None), ("00:00~24:00", None), ("매일 06:00~24:00", None),
+        ("17:00~18:35", None), ("평일 19:30, 주말 15:00", None), ("홈페이지 참고", None),
+    ):
+        assert events.night_hours(text) == expected, text
+
+
 def test_chat_graph():
     """Solar와 API 대신 정해 둔 값을 넣어, 그래프가 길을 바르게 고르는지 확인합니다."""
     place = {"code": "POI008", "name": "경복궁"}
@@ -694,6 +770,20 @@ def test_chat_graph():
         assert picking[0]["kind"] == "guide" and len(picking[1]["options"]) == 2 and picking[1]["task"]["route"]["action"] == "check"
         picked = run(None, **{**picking[1]["task"], "chosen": {"홍대": place}})
         assert [item["kind"] for item in picked] == ["check"]
+
+        # 행사는 다른 답과 함께 찾고, Solar가 설명을 쓰지 못해도 찾은 행사는 보여 줍니다.
+        event = {"title": "전시", "end": 1}
+        event_task = {"place": "", "kind": "전시", "free": False, "keyword": "", "said": ["전시"]}
+        with (
+            patch.object(events, "load_events", lambda: [event]),
+            patch.object(events, "find_events", lambda *_: ([event], "오늘 서울에서 열리는 전시")),
+            patch.object(events, "pick_events", fail),
+        ):
+            assert [item["kind"] for item in run({**check, "events": event_task})] == ["check", "events"]
+            alone = run({"action": "events", "events": event_task})
+            assert len(alone) == 1 and alone[0]["events"] == [event]
+            waiting = run({**check, "places": ["홍대"], "events": event_task})
+            assert "events" not in waiting[0]["task"]["route"] and waiting[1]["kind"] == "events"
 
         # 한쪽이 실패해도 다른 쪽은 답합니다.
         with patch.object(core, "get_citydata", fail):
@@ -760,6 +850,7 @@ def main():
     test_focus_on_question()
     test_closed_answer()
     test_guide_rules()
+    test_events()
     test_chat_graph()
     places = load_place_map()
     test_cases = [

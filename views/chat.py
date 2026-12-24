@@ -8,6 +8,7 @@ from views.common import (
     explain_error,
     plain_tilde,
     render_access_cards,
+    render_event_list,
     render_guide_evidence,
     render_metric_cards,
     render_rank_cards,
@@ -21,6 +22,7 @@ EXAMPLE_QUESTIONS = (
     "여의도한강공원은 몇 시에 가면 좋아?",
     "경복궁에 차 가져가도 돼?",
     "한강공원에 텐트 쳐도 돼?",
+    "DDP에서 하는 전시 알려줘",
 )
 
 
@@ -93,6 +95,8 @@ def render_message(index, message, is_last):
                 st.json(message["access"])
         elif message.get("kind") == "guide":
             render_guide_evidence(message["evidence"], key=f"-chat-{index}")
+        elif message.get("kind") == "events":
+            render_event_list(message["events"], message["total"])
         elif message.get("kind") == "compare":
             if message["failures"]:
                 st.warning(f"데이터를 불러오지 못한 장소: {', '.join(message['failures'])}")

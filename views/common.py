@@ -82,6 +82,20 @@ def plain_tilde(text):
     return re.sub(r"(?<!\\)~", r"\~", text)
 
 
+def render_event_list(events, total):
+    """찾은 행사를 제목, 장소, 기간, 요금으로 보여 줍니다."""
+    for event in events:
+        title = event["title"].replace("[", "\\[").replace("]", "\\]")
+        title = f"[{title}]({event['url']})" if event["url"] else title
+        period = f"{event['start']:%-m월 %-d일}~{event['end']:%-m월 %-d일}" if event["start"] != event["end"] else f"{event['start']:%-m월 %-d일}"
+        fee = "무료" if event["is_free"] else event["fee"] or "유료"
+        st.markdown(plain_tilde(f"**{title}**  \n{event['place']}  \n{period}, {fee}"))
+    if total > len(events):
+        st.caption(f"이 밖에 {total - len(events)}개가 더 있어요. 출처: 서울시 문화행사 정보")
+    elif events:
+        st.caption("출처: 서울시 문화행사 정보")
+
+
 def visit_weather_text(summary):
     """추천 방문 시간의 비·눈 예보를 짧은 문구로 바꿉니다. 예보가 없으면 빈 글을 돌려줍니다."""
     precipitation = summary.get("추천 시간 비·눈 예보")

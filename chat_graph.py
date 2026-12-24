@@ -2,13 +2,15 @@
 
 이용 안내와 실시간 상황을 함께 물으면 문서 검색과 서울시 데이터 조회를 동시에 실행합니다.
 
-    route → resolve ─┬→ guide ─┬→ finish
-                     └→ live ──┘
+    route → resolve ─┬→ guide ──┬→ finish
+                     ├→ live ───┤
+                     └→ events ─┘
 
 guide 안에서는 문서에서 답을 찾지 못하면 검색 문장을 바꿔 한 번만 다시 찾습니다.
 
     calculate → search → answer → rewrite → search → answer
 """
+import re
 from typing import TypedDict
 
 import requests
@@ -17,12 +19,14 @@ from langgraph.graph import END, START, StateGraph
 from openai import APIError
 
 import core
+import events
 import rag
 
 MAX_COMPARE = 3
 MAX_REWRITE = 1  # 다시 찾는 횟수. 늘리면 문서에 없는 질문의 답이 그만큼 늦어집니다
 # 둘을 함께 물으면 "그 정보는 없습니다"라고 다른 쪽 몫까지 말해서 덧붙입니다.
 GUIDE_ONLY_NOTE = " (혼잡도, 날씨, 교통, 주차는 다른 곳에서 따로 답하니 답에서 말하지 않습니다.)"
+GUIDE_EVENT_NOTE = " (전시와 행사는 다른 곳에서 따로 답하니 답에서 말하지 않습니다.)"
 # 한쪽이 실패해도 다른 쪽 답은 보여 주도록, 여기 있는 오류는 답 대신 담아 둡니다.
 FEATURE_ERRORS = (
     core.SeoulAPIError, rag.GuideSearchError, KeyError, IndexError, ValueError,
@@ -102,7 +106,9 @@ class ChatState(TypedDict, total=False):
     guide_query: str
     guide_fallback: str  # 문서에서도 찾지 못했을 때 대신 보여 줄 안내
     selected: list
+    event_task: dict  # 찾을 행사의 조건
     guide_reply: dict
+    event_reply: dict
     live_reply: dict
     citydata: dict
     replies: list  # 화면에 차례로 보여 줄 답
@@ -130,18 +136,21 @@ def resolve(state):
     if state.get("live_reply"):
         return {}
     task = state["route"]
-    update = {}
+    update = {"event_task": task["events"]} if task.get("events") else {}
+    task = {key: value for key, value in task.items() if key != "events"}
+    if task["action"] == "events":
+        return update
     if task["action"] == "guide":
         update["guide_query"] = task["query"]
         task = task["live"]
         if task is None:
             return update
     if task["action"] == "out_of_scope":
-        return {"live_reply": reply(core.CHAT_OUT_OF_SCOPE_MESSAGE)}
+        return {**update, "live_reply": reply(core.CHAT_OUT_OF_SCOPE_MESSAGE)}
     if task["action"] == "missing_info":
-        return {"live_reply": reply(f"{task['topic']} {core.CHAT_MISSING_INFO_MESSAGE}".strip())}
+        return {**update, "live_reply": reply(f"{task['topic']} {core.CHAT_MISSING_INFO_MESSAGE}".strip())}
     if task["action"] == "reply":
-        return {"live_reply": reply(task["text"])}
+        return {**update, "live_reply": reply(task["text"])}
 
     places = state["places"]
     chosen = state.get("chosen", {})
@@ -188,12 +197,25 @@ def next_steps(state):
         steps.append("guide")
     if state.get("selected"):
         steps.append("live")
+    if state.get("event_task"):
+        steps.append("events")
     return steps or ["finish"]
+
+
+def own_question(state, about_event):
+    """행사와 다른 것을 함께 물으면 맡은 문장만 남깁니다. 그대로 넘기면 "전시 정보는 없습니다"라고 다른 답의 몫까지 말합니다."""
+    question = state["question"]
+    if not state.get("event_task"):
+        return question
+    parts = re.split(r"(?<=[?!.])\s+", question)
+    return " ".join(part for part in parts if bool(core.EVENT_PATTERN.search(part)) == about_event) or question
 
 
 def answer_guide(state):
     try:
         note = GUIDE_ONLY_NOTE if state.get("selected") or state.get("live_reply") else ""
+        if state.get("event_task"):
+            note += GUIDE_EVENT_NOTE
         result = guide_graph.invoke({"query": state["guide_query"], "user_text": state["question"], "note": note})
     except FEATURE_ERRORS as error:
         return {"guide_reply": error_reply(error)}
@@ -208,7 +230,7 @@ def fetch_live(state):
     place = selected[0]
     try:
         if task["action"] == "access":
-            question = state["question"]
+            question = own_question(state, about_event=False)
             if state.get("guide_query"):  # 입장료처럼 이용 안내에서 답할 말은 빼고 물은 항목만 넘깁니다
                 question = f"{', '.join(task['topics']) or '가는 방법'} 정보를 알려 줘"
             answer, access = core.feature_access(place["code"], place["name"], task["topics"], question)
@@ -233,20 +255,38 @@ def fetch_live(state):
     )}
 
 
+def answer_events(state):
+    """행사를 찾는 일은 코드가 하고, Solar는 찾은 행사 가운데 어울리는 것을 골라 설명합니다."""
+    task = state["event_task"]
+    try:
+        found, scope = events.find_events(events.load_events(), task, state["places"], events.seoul_today())
+    except FEATURE_ERRORS as error:
+        return {"event_reply": error_reply(error)}
+    if not found:
+        text = f"{scope} 소식은 찾지 못했어요. 장소나 날짜를 넓혀서 다시 물어봐 주세요."
+        return {"event_reply": reply(text, kind="events", events=[], total=0, scope=scope)}
+    try:
+        shown, comment = events.pick_events(own_question(state, about_event=True), found)
+    except FEATURE_ERRORS:
+        shown, comment = found, ""  # 설명을 쓰지 못해도 찾은 행사는 보여 줍니다
+    text = f"{scope} {len(found)}개를 찾았어요. {comment}".strip()
+    return {"event_reply": reply(text, kind="events", events=shown[:events.SHOW_LIMIT], total=len(found), scope=scope)}
+
+
 def finish(state):
-    """이용 안내 답을 먼저, 실시간 답을 그다음에 놓습니다."""
+    """이용 안내 답을 먼저, 실시간 답을 그다음에, 행사를 마지막에 놓습니다."""
     guide_reply, live_reply = state.get("guide_reply"), state.get("live_reply")
     if state.get("citydata"):
         place = state["selected"][0]
         guide_answer = guide_reply["text"] if guide_reply and guide_reply.get("evidence") else ""
         try:
             answer, summary, forecasts, *_ = core.feature_1(
-                place["code"], place["name"], state["question"], state["citydata"], guide_answer, place["asked"]
+                place["code"], place["name"], own_question(state, about_event=False), state["citydata"], guide_answer, place["asked"]
             )
             live_reply = reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
         except FEATURE_ERRORS as error:
             live_reply = error_reply(error)
-    return {"replies": [item for item in (guide_reply, live_reply) if item]}
+    return {"replies": [item for item in (guide_reply, live_reply, state.get("event_reply")) if item]}
 
 
 def build_chat_graph():
@@ -255,13 +295,15 @@ def build_chat_graph():
     graph.add_node("resolve", resolve)
     graph.add_node("guide", answer_guide)
     graph.add_node("live", fetch_live)
+    graph.add_node("events", answer_events)
     graph.add_node("finish", finish)
     graph.add_edge(START, "route")
     graph.add_edge("route", "resolve")
-    graph.add_conditional_edges("resolve", next_steps, ["guide", "live", "finish"])
-    # guide와 live는 같은 단계에서 끝나므로 finish는 둘이 모두 끝난 뒤 한 번만 실행됩니다.
+    graph.add_conditional_edges("resolve", next_steps, ["guide", "live", "events", "finish"])
+    # guide, live, events는 같은 단계에서 끝나므로 finish는 모두 끝난 뒤 한 번만 실행됩니다.
     graph.add_edge("guide", "finish")
     graph.add_edge("live", "finish")
+    graph.add_edge("events", "finish")
     graph.add_edge("finish", END)
     return graph.compile()
 
