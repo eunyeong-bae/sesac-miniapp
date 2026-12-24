@@ -265,7 +265,13 @@ def load_places():
         if not required_columns.issubset(reader.fieldnames or []):
             raise ValueError("장소 CSV에 AREA_CD와 AREA_NM 열이 필요합니다.")
         return [
-            {"code": row["AREA_CD"].strip(), "name": row["AREA_NM"].strip()}
+            {
+                "code": row["AREA_CD"].strip(),
+                "name": row["AREA_NM"].strip(),
+                "category": (row.get("CATEGORY") or "").strip(),
+                "lat": float(row.get("LAT") or 0),
+                "lng": float(row.get("LNG") or 0),
+            }
             for row in reader
             if row.get("AREA_CD", "").strip() and row.get("AREA_NM", "").strip()
         ]
@@ -357,6 +363,13 @@ def _rain_status(summary):
         return float(amount) > 0
     except ValueError:
         return None
+
+
+def falling_now(summary):
+    """지금 내리는 것이 "비"인지 "눈"인지 알려 줍니다. 섞여 오면 눈으로 보고, 오지 않거나 모르면 None입니다."""
+    if "눈" in str(summary.get("강수 형태", "")):
+        return "눈"
+    return "비" if _rain_status(summary) else None
 
 
 def _factor_rank(summary, factor):
@@ -737,9 +750,8 @@ def feature_access(place_code, place_name, topics=(), question=""):
     return answer, access
 
 
-def feature_1(place_code, place_name, question="", citydata=None, guide_answer="", asked=""):
-    """장소 하나가 지금 가기 좋은지 판단합니다. 챗봇은 먼저 조회한 citydata, 이용 안내 답, 사용자가 말한 이름(asked)을 함께 넘깁니다."""
-    citydata = citydata or get_citydata(place_code)
+def place_status(place_name, citydata, asked="", with_hours=False):
+    """장소 하나의 (요약, 혼잡 예측, 관람 안내)를 계산합니다. Solar를 부르지 않아 API 서버(api/)도 함께 씁니다."""
     summary = summarize_citydata(place_name, citydata)
     visit = palace_visit(place_name, asked=asked)
     forecasts, recommendation = summarize_forecasts(citydata, visit=visit)
@@ -750,8 +762,15 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
         summary["관람 상태"] = visit["상태"] or ("곧 입장 마감" if is_closing else "관람 가능")
         summary["관람 안내"] = visit["안내"]
         summary["관람 짧은 안내"] = visit["짧은 안내"]
+    summary.update(summarize_weather_forecast(citydata, with_hours=with_hours))
+    return summary, forecasts, visit
+
+
+def feature_1(place_code, place_name, question="", citydata=None, guide_answer="", asked=""):
+    """장소 하나가 지금 가기 좋은지 판단합니다. 챗봇은 먼저 조회한 citydata, 이용 안내 답, 사용자가 말한 이름(asked)을 함께 넘깁니다."""
+    citydata = citydata or get_citydata(place_code)
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
-    summary.update(summarize_weather_forecast(citydata, with_hours=bool(question)))
+    summary, forecasts, visit = place_status(place_name, citydata, asked=asked, with_hours=bool(question))
     if answer := closed_answer(summary, question):
         return answer, summary, forecasts, summarize_access(place_name, citydata)
     shown = focus_summary(summary, question)
