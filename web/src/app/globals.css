@@ -1,0 +1,266 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-spoqa), sans-serif;
+
+  /* 밝은 색에서 진한 색까지 한 줄기로 이어지는 색입니다. 혼잡도도 이 색으로 나타냅니다.
+     여기 있는 값은 가을 색이고, 다른 계절은 lib/season.ts의 색 표가 <html>에서 덮습니다. */
+  --color-gold-50: #fffaea;
+  --color-gold-100: #fff0c2;
+  --color-gold-200: #ffe28a;
+  --color-gold-300: #ffd954;
+  --color-gold-400: #ffbf3a;
+  --color-gold-500: #ffa800;
+  --color-gold-600: #f58220;
+  --color-gold-700: #ec6503;
+  --color-gold-800: #a63f00;
+  --color-gold-900: #5c2305;
+  --color-line: #f1e3b8;
+  --color-ink: #222222;
+  --color-sub: #61523f; /* 회색 대신 바탕과 같은 계열입니다. */
+  --color-drop: color-mix(in srgb, var(--color-gold-800) 65%, var(--color-gold-900)); /* 비의 테두리 */
+
+  --shadow-field: 0 6px 24px color-mix(in srgb, var(--color-gold-800) 15%, transparent);
+  --shadow-pop: 0 12px 44px color-mix(in srgb, var(--color-gold-900) 24%, transparent);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    caret-color: var(--color-gold-800);
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: var(--color-gold-200);
+  }
+  section {
+    scroll-margin-top: 72px;
+  }
+  button {
+    cursor: pointer;
+  }
+  /* 누르는 순간 살짝 눌려, 눌렀다는 것을 바로 알 수 있습니다. 버튼처럼 생긴 링크에는 data-press를 붙입니다. */
+  button,
+  [data-press] {
+    transition:
+      scale 160ms var(--ease-out),
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-gold-800);
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button:active:not(:disabled),
+    [data-press]:active {
+      scale: 0.97;
+    }
+  }
+}
+
+/* 비와 눈입니다. 화면과 같은 계열의 색을 쓰고, 이동과 크기, 투명도만 바꿔 가볍게 움직입니다. */
+@layer components {
+  /* 물방울이 닿는 자리입니다. 물방울은 바람에 밀려 9도 기울어 떨어지고, 이동 방향도 기울기와 같습니다(tan 9도 = 0.158). */
+  .rain-spot {
+    position: absolute;
+    scale: var(--size);
+    opacity: 0.8;
+  }
+  .rain-drop {
+    position: absolute;
+    bottom: 0;
+    left: -6px;
+    width: 12px;
+    height: 22px;
+    overflow: visible;
+    fill: rgb(255 255 255 / 0.85);
+    stroke: color-mix(in srgb, var(--color-drop) 60%, transparent);
+    stroke-width: 1;
+    stroke-linecap: round;
+    animation: rain-drop var(--cycle) linear var(--delay) infinite;
+  }
+  .rain-ripple {
+    position: absolute;
+    top: -8px;
+    left: -23px;
+    width: 46px;
+    height: 15px;
+    border: 1.5px solid color-mix(in srgb, var(--color-drop) 50%, transparent);
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.35);
+    animation: rain-ripple var(--cycle) linear var(--delay) infinite;
+  }
+  .rain-splash::before,
+  .rain-splash::after {
+    position: absolute;
+    top: -4px;
+    left: -2px;
+    width: 4px;
+    height: 4px;
+    border: 1px solid color-mix(in srgb, var(--color-drop) 50%, transparent);
+    border-radius: 50%;
+    background: white;
+    content: "";
+    animation: rain-splash var(--cycle) linear var(--delay) infinite;
+  }
+  .rain-splash::before {
+    --side: -7px;
+    --rise: 6px;
+    --bead: 0.7;
+  }
+  .rain-splash::after {
+    --side: 11px;
+    --rise: 11px;
+    --bead: 1;
+  }
+  .rain-streak {
+    position: absolute;
+    top: 0;
+    width: 1.5px;
+    background: linear-gradient(to bottom, transparent, var(--color-sub));
+    opacity: 0.45;
+    animation: rain-streak var(--cycle) linear var(--delay) infinite;
+  }
+  .snowflake {
+    position: absolute;
+    top: 0;
+    border-radius: 50%;
+    background: white;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--color-gold-800) 14%, transparent),
+      0 1px 5px color-mix(in srgb, var(--color-gold-900) 30%, transparent);
+    animation: snow-fall 9s linear infinite; /* 이름과 반복을 나눠 적으면 빌드할 때 반복이 빠집니다 */
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rain-spot,
+    .rain-streak {
+      display: none;
+    }
+    .snowflake {
+      top: var(--flake-top);
+      animation: none;
+      opacity: 0.7;
+    }
+  }
+}
+
+/* 한 바퀴의 82%까지 떨어지고, 남은 동안 물결이 퍼집니다. 셋의 시간이 같아 닿는 순간이 맞습니다. */
+@keyframes rain-drop {
+  0% {
+    transform: translate(calc(var(--fall) * 0.158), calc(var(--fall) * -1)) rotate(9deg);
+    opacity: 1;
+  }
+  82% {
+    transform: translate(0, 0) rotate(9deg);
+    opacity: 1;
+  }
+  82.1%,
+  100% {
+    transform: translate(0, 0) rotate(9deg);
+    opacity: 0;
+  }
+}
+
+@keyframes rain-ripple {
+  0%,
+  81.9% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  82% {
+    transform: scale(0.2);
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  93% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes rain-splash {
+  0%,
+  81.9% {
+    transform: translate(0, 0) scale(var(--bead));
+    opacity: 0;
+  }
+  82% {
+    transform: translate(0, 0) scale(var(--bead));
+    opacity: 1;
+    animation-timing-function: ease-out;
+  }
+  87% {
+    transform: translate(calc(var(--side) * 0.55), calc(var(--rise) * -1)) scale(var(--bead));
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  93%,
+  100% {
+    transform: translate(var(--side), 0) scale(var(--bead));
+    opacity: 0;
+  }
+}
+
+@keyframes rain-streak {
+  from {
+    transform: translate(17.7vh, -10vh) rotate(9deg);
+  }
+  to {
+    transform: translate(0, 102vh) rotate(9deg);
+  }
+}
+
+@keyframes snow-fall {
+  0% {
+    transform: translate(0, -8vh);
+    opacity: 0;
+  }
+  12%,
+  88% {
+    opacity: 0.9;
+  }
+  25% {
+    transform: translate(1vw, 20vh);
+  }
+  50% {
+    transform: translate(-1vw, 52vh);
+  }
+  75% {
+    transform: translate(1vw, 80vh);
+  }
+  100% {
+    transform: translate(0, 112vh);
+    opacity: 0;
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
