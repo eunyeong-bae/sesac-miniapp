@@ -18,6 +18,49 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - LangGraph(`chat_graph.py`): 챗봇 흐름
 - `pydantic`(core.py)과 `openai`(chat_graph.py의 `APIError`)는 직접 import 하지만 pyproject.toml에는 없고
   langchain-upstage를 통해 설치된다
+- 새 화면(만드는 중): Next.js 16(`web/`, TypeScript, Tailwind CSS 4) + FastAPI(`api/`). Streamlit 앱은 새 화면이 완성될 때까지 그대로 배포한다
+
+## 새 화면(web/, api/)
+- 켜기: `cd api && uv run uvicorn main:app --reload` 다음 `cd web && npm run dev` (http://localhost:3000). 키는 맨 위 `.env`를 쓴다
+- 진행 상황: 장소 상세, 홈, 대화, 장소 사진과 소개 글까지 완료. 다음은 지도 키, Vercel 배포. 색 이름은 `gold-*`이고 계절마다 값이 바뀐다
+- `api/`는 패키지 목록(`api/pyproject.toml`)을 따로 둔다. Vercel의 Python 한도가 500MB인데 streamlit을 넣으면 552MB다(2026-12-25 측정).
+  맨 위 `pyproject.toml`과 같이 쓰는 패키지는 버전을 맞춘다
+- 판정은 `core.py`의 `place_status`가 하고 `api/places.py`는 응답 모양만 바꾼다. 화면에서 다시 판정하지 않는다
+- `core.py`를 불러 쓰는 파일이 늘면 `api/build.py`의 `SHARED_FILES`에도 더한다. Vercel은 `api/`만 올리므로 배포할 때 복사한다(아직 Vercel에서 확인하지 않음)
+- 응답 모양은 `api/schemas.py`와 `web/src/lib/types.ts` 두 곳에 있다. 함께 고친다
+- Next.js 16은 `cacheComponents`를 쓴다. 실시간 데이터는 `"use cache"`와 `cacheLife`로 1분마다 새로 받고, `params`를 읽는 부분은 `<Suspense>`로 감싼다.
+  코드를 쓰기 전에 `web/node_modules/next/dist/docs/`에서 확인한다
+- API: `GET /places`, `/places/now`(홈 카드, 5분 캐시. "역 주변"을 뺀 76곳), `/places/{code}`, `/events`(끝나지 않은 문화행사), `POST /chat`.
+  `/chat`은 `api/chat.py`가 `chat_graph`를 불러 카드, 출처, 이어서 물어볼 말로 바꾼다. 서버에 대화를 저장하지 않으므로 화면이 앞 대화와 `known`(조회한 장소 코드), `task`(고르던 일)를 함께 보낸다
+- 홈의 구역 구성과 문장은 `web/src/lib/home.ts`에 있다. 인기 명소 10곳은 직접 고른 목록이고, 배너는 14일 안에 시작하는 축제부터 5개다.
+  `내 주변`의 거리는 브라우저에서만 계산하고 위치를 서버로 보내지 않는다
+  위치 버튼에는 2km 안에서 가장 가까운 장소 이름을 쓰고(`nearbyName`, 없으면 "내 위치"), 체크 표시와 진한 색, 안내 문구로 적용된 것을 알린다. 이름을 찾는 좌표는 `/places`에만 있다
+- 대화 상태는 `web/src/lib/chat-store.ts`가 갖고 `sessionStorage`에 저장한다. 브라우저는 `web/src/app/api/chat/route.ts`를 거쳐 API를 부른다. 질문은 주소에 넣지 않는다
+- 분류 메뉴(`category-nav.tsx`)는 768px 미만에서 글자를 아이콘 아래에 두어 여섯 개를 한 줄에 모두 보여 준다. 분류를 더하면 320px에서도 넘치지 않는지 확인한다
+- 홈 검색창은 대화가 아니라 검색 결과(`/?q=`, `searchSections`)로 간다. 이름, 분류, 행사 장소에 낱말이 모두 들어 있는 장소와 행사를 보여 주고, 결과가 없을 때만 대화를 권한다
+- 플로팅 대화창(`chat-widget.tsx`)은 `layout.tsx`에 있어 화면을 옮겨도 열려 있고, `/chat`에서는 숨는다. 대화 화면과 `conversation.tsx`, 대화 상태를 함께 쓴다.
+  640px 미만에서는 화면 전체를 덮는 modal로 열고, 그 안에서 장소로 이동하면 닫는다. 대화창 안에도 들어가는 카드는 화면 너비(`sm:`)가 아니라 칸 너비(`@container`, `@xl:`)로 열 수를 정한다
+- `/chat`은 부를 때마다 Solar 요금이 들지만 아직 호출 횟수 제한이 없다. 공개 배포 전에 넣는다
+- 계절 색: 서울 날짜로 3~5월 봄(분홍), 6~8월 여름(초록), 9~11월 가을(노랑, 갈색), 12~2월 겨울(하늘색). 색 표는 `web/src/lib/season.ts`의 `PALETTES` 하나다.
+  `layout.tsx`가 `<html>`에 색을 넣고(한 시간마다 다시 확인), 삽화는 `/art/계절/이름.svg`가 `public/art`의 가을 그림을 계절 색으로 바꿔 준다.
+  화면에는 색 값을 직접 적지 않고 `gold-*`를 쓰고, 삽화는 `next/image` 대신 `season.tsx`의 `Art`로 보여 준다. 새 삽화는 가을 색 표에 있는 색으로만 그린다.
+  색을 고치면 글자 대비 4.5:1과 혼잡도 색(300, 500, 700, 800)의 밝기 순서를 확인한다. 가을 값은 `globals.css`에도 있어 함께 고친다.
+  다른 계절은 주소에 `?season=spring`(summer, autumn, winter)을 붙여 미리 본다
+- 움직임과 그림자는 `globals.css`의 값(`ease-out`, `ease-in-out`, `ease-drawer`, `shadow-field`, `shadow-pop`)만 쓴다. 버튼은 누르면 저절로 살짝 줄어들고,
+  버튼처럼 생긴 링크에는 `data-press`를 붙인다. 줄 전체가 버튼인 목록은 `active:scale-100`으로 끄고 색만 바꾼다.
+  구역마다 떠오르는 효과는 넣지 않고, 움직임을 줄이는 설정에서는 이동과 크기 변화를 뺀다
+- 장소 상세는 지금 비나 눈이 오면 화면 전체에 내리는 효과를 보여 준다(`weather-effect.tsx`). 비인지 눈인지는 `core.falling_now`가 정한다(섞여 오면 눈).
+  입자 층은 `z-0`이고 글자가 있는 부분은 `relative z-1`이라 글자를 가리지 않는다. 자리는 고정 시드로 정한다(서버와 브라우저가 같아야 한다).
+  CSS `animation`은 이름, 시간, 반복을 한 줄에 적는다. `animation-name`을 따로 적으면 빌드할 때 `infinite`가 빠져 한 번만 내린다(2026-12-25 발생).
+  개발 서버에서는 드러나지 않을 수 있으니 `npm run build` 결과로 확인한다
+- 장소 사진: `web/src/lib/place-photos.json`에 장소 코드마다 한국관광공사 사진 주소를 많게는 5개 적어 둔다(121곳 중 68곳, 맨 앞이 대표 사진). 화면은 API를 부르지 않으므로 배포할 때 `TOUR_API_KEY`가 필요 없다.
+  사진은 관광사진 정보(`PhotoGalleryService1`)와 국문 관광정보(`KorService2`)에서 찾아 눈으로 보고 골랐다. 이름만으로 고르면 주차장이나 다른 장소가 섞인다.
+  고쳐 써도 되는 공공누리 1유형(`cpyrhtDivCd`가 Type1)만 쓴다. 3유형은 변경이 금지라 카드에 맞게 자르지 못한다(암사동 유적, 아차산, 청계산, 송현녹지광장, 청담동, 송리단길).
+  장소 그림은 `placeCover`나 `PlacePhotos`로 보여 준다. 사진이 없거나 열리지 않으면 삽화가 나온다. 사진이 나오는 화면에는 `PhotoCredit`으로 출처를 적는다(촬영자 실명은 적지 않는다)
+- 장소 소개 글: `web/src/lib/place-intro.json`에 장소 코드마다 두 문장쯤 적어 둔다(121곳 중 69곳). 국문 관광정보(`detailCommon2`의 `overview`)에 있는 사실만 `~요` 말투로 직접 정리했다.
+  원문을 그대로 쓰지 않는다. 길이와 말투가 제각각이고 배우 이름이나 오래된 시설 이야기가 섞여 있다. 운영 시간과 요금은 적지 않는다(바뀌면 틀린 안내가 된다). 글이 없는 장소는 `PlaceIntro`가 아무것도 보여 주지 않는다
+- 행사 포스터는 서울시 서버의 주소를 그대로 쓴다(`unoptimized`). 그림이 없으면 삽화로 바꾼다
+- 확인: `cd api && uv run pytest`, `cd web && npm run lint && npm run build`
 
 ## 폴더 구조
 - `app.py`: 엔트리. `st.navigation`(position="hidden") + 사이드바 커스텀 메뉴 버튼, `inject_styles()` 호출,
@@ -57,6 +100,11 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   테이블과 화면에는 원래 문단을 둔다
 - 요금 합계: "4대궁", "다섯 곳"은 `asked_palaces`가 궁 이름으로 푼다. 코드가 계산하지 못한 질문은 `remove_unknown_amounts`가 문서에 없는 금액이 든
   문장을 뺀다. Solar가 3,000+3,000+1,000×3을 10,000원이라고 답했다(2026-12-19 발생)
+- `events.py`: 서울시 문화행사(`culturalEventInfo`, 약 2만 건). 전체를 받아 끝나지 않은 것만 6시간 기억하고, 새로 받지 못하면 앞의 목록을 쓴다.
+  종류, 기간, 장소, 무료 여부는 `find_events`가 코드로 거르고 Solar(`pick_events`)는 그중 셋까지 골라 설명만 한다. 운영 시간은 넘기지 않는다(쉬는 날을 지어낸다).
+  교육·체험은 물었을 때만 보여 주고, 날짜 없이 축제를 물으면 14일 안의 것을 찾는다. 화면에는 `SHOW_LIMIT`개까지 보여 준다
+- 챗봇의 행사 질문: `FindEvents` 도구는 최근 두 질문에 행사 낱말(`EVENT_PATTERN`)이 있을 때만 준다. 다른 질문에 보내는 도구 목록은 전과 같다.
+  종류와 기간은 Solar가 고른 값이 아니라 `asked_kind`, `asked_period`가 질문에서 읽는다
 - `load_guides.py`: `data/guide_*.txt`를 Supabase `outing_chunks` 테이블에 적재. 문서를 고친 뒤 다시 실행한다.
   수업용 `chunks` 테이블과 같은 프로젝트를 쓰므로 다른 테이블은 건드리지 않는다
 - `views/chat.py`: "대화로 물어보기" (기본 페이지). `chat_graph` 실행 → 답 목록(1~2개)을 카드로 표시.
@@ -68,7 +116,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   `error_text`(Solar/LangChain 예외 → 사용자 안내 문구), `weather_theme`(날씨 테마 판정)
 - `styles.py`: 모든 CSS와 공통 HTML (`inject_styles()`), 날씨 배경·비/눈 애니메이션
 - `.streamlit/config.toml`: 하늘색 테마
-- `data/seoul_places.csv`: AREA_CD, AREA_NM (121곳)
+- `data/seoul_places.csv`: AREA_CD, AREA_NM, CATEGORY, LAT, LNG (121곳). 좌표는 근처 정류장·주차장 위치의 가운데 값이고, 서울대공원과 홍제폭포는 직접 적었다. CATEGORY는 직접 나눈 분류(명소, 고궁·역사, 공원, 박물관, 거리·시장, 역 주변)
 - `data/guide_palace.txt`, `data/guide_hangang.txt`: 공식 누리집의 사실을 직접 정리한 글. 빈 줄로 나뉜 문단 하나가 청크 하나다.
   고궁의 쉬는 날, 무료 나이, 요금이나 그 문단의 위치가 바뀌면 `core.py`의 `CLOSED_WEEKDAY`, `PALACE_LAST_ENTRY`와 `rag.py`의 `FREE_*`, `*_FEE*`, `*_PARAGRAPH` 상수도 고친다. 확인한 날은 `GUIDES`의 `checked`에 적고,
   나중에 더하거나 다시 확인한 문단만 `checked_paragraphs`에 따로 적는다. 문단 번호가 바뀌면 함께 고친다.
@@ -76,7 +124,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `test_app.py`: 기능 함수를 직접 호출해 requirements.md 테스트 입력 1, 2, 4를 판정하고 결과를 test_log.md 끝에 추가한다.
   Solar는 답변이 말한 값만 뽑고(`extract_answer_values`, 요약 데이터는 보여 주지 않음) 데이터와의 비교는 코드가 한다(`find_mismatches`).
   Solar에 예/아니요를 맡기면 근거와 결론이 어긋난다(2026-12-16 비 오는 날 발생). 판정을 고치면 일부러 틀린 답변도 넣어 "아니요"가 나오는지 확인한다.
-  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 그래프가 길을 고르는 테스트(`test_chat_graph`, Solar 없이 실행), 챗봇 질문 분류 28개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 그래프가 길을 고르는 테스트(`test_chat_graph`, Solar 없이 실행), 챗봇 질문 분류 35개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `eval/golden_guide.json`: 이용 안내 골든셋 28문항(문서에 있음 23, 없음 5). `has`는 답에 있어야 할 말이고 안쪽 목록은 그중 하나면 된다.
   날짜에 따라 답이 바뀌므로 `now`로 시각을 고정한다. 문단 번호가 바뀌면 `doc_ids`도 고친다
 - `evaluate_guide.py`: 골든셋을 챗봇과 같은 순서로 돌려 코드로 채점한다(`uv run python evaluate_guide.py 이름`, 약 25초).
@@ -98,9 +146,12 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   예시 칸에는 답 모양만 둔다.
 
 ## 도메인 규칙
-- 추천 방문 시간: 지금부터 같은 날 22시 전까지 중 비·눈 예보가 없는 시각 → 혼잡도 낮은 시각 → 이른 시각 순 (Python 계산).
+- 추천 방문 시간: 지금부터 같은 날 9시~22시 전까지(`OUTING_START`, `OUTING_END`) 중 비·눈 예보가 없는 시각 → 혼잡도 낮은 시각 → 이른 시각 순 (Python 계산).
   예보를 모르는 시각은 비·눈 없는 시각보다 뒤, 비·눈 오는 시각보다 앞이다. 모든 시각에 비·눈이면 가장 한산한 시각을 고르고 화면에 알린다.
   고른 까닭은 코드가 "추천 이유" 문장으로 넘긴다. 프롬프트로 설명하게 하면 비 오는 시각을 "비 예보 없는 시간"이라고 잘못 말한다
+- 새벽은 늘 한산해 시간을 막지 않으면 "새벽 1시"를 추천한다(2026-12-25 수정). 홈 카드도 이 시간 밖에서는 "지금 가도 여유로워요"를 쓰지 않는다(`is_outing_time`)
+- 밤 행사: 추천 시간과 따로 다룬다. `events.night_hours`가 17시 이후에 시작해 21시 이후에 끝나는 시간 범위를 행사 시간 글에서 읽고, 홈의 "밤에 열려요"에 보여 준다.
+  시간 글은 기관마다 달라, 시작과 끝이 분명하지 않으면 뺀다. 요일마다 시간이 다르면 처음 맞는 범위만 보여 준다
 - 날씨와 혼잡도는 오늘 것만 안내한다. 내일·주말을 물으면 `FUTURE_DAY_PATTERN`이 막고, "오늘", "지금"이 함께 있으면 조회한다
 - 고궁의 추천 방문 시간: `경복궁`과 `창덕궁·종묘`는 `palace_visit`이 쉬는 날과 입장 마감을 계산해, 여는 시각부터 마감 전까지에서만 고른다.
   마감 시각은 추천하지 않는다(16:00 마감이면 15:00까지). 고를 시각이 없으면 카드에 "쉬는 날", "입장 마감", "곧 입장 마감"을 보여 준다.
@@ -165,7 +216,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - PAGE_STATE_KEYS 목록 관리 → 키에 페이지 접두사를 붙이고 접두사로 일괄 초기화
 - 결과 제목 `anchor=False`
 - 챗봇: 장소 없이 묻는 추천("어디 가면 좋을까?")은 되묻기만 함 → 고궁·한강공원 같은 묶음별 추천
-- 로드맵: 안전 알림·오늘의 행사
+- "한복 빌려 입고 가면 공짜야?"(챗봇 23)는 열 번에 한 번에서 세 번쯤 문서를 찾지 않고 되묻는다. 행사 기능을 넣기 전에도 같았다(2026-12-25 확인)
+- 로드맵: 안전 알림
 
 ## 작업 규칙
 - 답변은 한국어. 기술 용어는 영어 그대로.
