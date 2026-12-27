@@ -178,3 +178,56 @@ def test_bukchon_cards_share_hours(monkeypatch):
         assert not any(f.is_recommended and f.hour >= 17 for f in detail.forecast)
         if hour >= 17:
             assert not home.good_now
+
+
+@pytest.mark.parametrize("day,hour,best", [(27, 16, 16), (27, 18, None), (23, 18, 20), (7, 10, None)])
+def test_museum_cards_share_hours(monkeypatch, day, hour, best):
+    from datetime import datetime
+    from places import build_detail, build_now
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, day, hour, tzinfo=tz)
+
+    monkeypatch.setattr(CORE, "datetime", Clock)
+    now = Clock.now()
+    place = main.PLACES["POI089"]
+    data = {"LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "여유", "FCST_PPLTN": [
+        {"FCST_TIME": f"{now:%Y-%m-%d} {h}:00", "FCST_CONGEST_LVL": "여유",
+         "FCST_PPLTN_MIN": "12", "FCST_PPLTN_MAX": "44"} for h in (16, 17, 20)
+    ]}], "WEATHER_STTS": [{"PRECPT_TYPE": "없음"}]}
+    home = build_now(place, data, now.date())
+    detail = build_detail(place, data, now.date())
+    text, summary, *_ = CORE.feature_1(place["code"], place["name"], citydata=data)
+    card = chat.build_reply({"kind": "check", "text": text, "place_name": place["name"],
+                             "summaries": [summary]}, {place["name"]: place}).place
+    assert home.best_hour == card.best_hour == best
+    assert (detail.recommendation.hour if detail.recommendation else None) == best
+    assert home.zone_notice == detail.visit.notice == card.zone_notice == summary["관람 안내"]
+    assert home.zone_notice in text
+    assert home.good_now == (best is not None)
+    if best is None:
+        assert "용산가족공원에는 적용되지 않습니다" in text
+        assert not any(f.is_recommended for f in detail.forecast)
+
+
+def test_park_only_comparison(monkeypatch):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(CORE, "get_citydata", lambda code: {"LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "여유"}]})
+    monkeypatch.setattr(CORE, "classify_condition", lambda condition: "기본")
+    model = MagicMock()
+    suggestion = f"{CORE.MUSEUM_SITE}을 추천합니다."
+    model.return_value.with_structured_output.return_value.invoke.return_value = CORE.CompareResult(
+        out_of_scope=False, conclusion=suggestion,
+        places=[CORE.PlaceComment(name=CORE.MUSEUM_SITE, comment=suggestion)],
+    )
+    monkeypatch.setattr(CORE, "ChatUpstage", model)
+    result, _, summaries = CORE.feature_2([
+        {"code": "POI089", "name": CORE.MUSEUM_SITE, "asked": CORE.FAMILY_PARK},
+        {"code": "other", "name": "서울숲"},
+    ], "지금 가기 좋은 곳")
+    assert "지금 입장 불가" not in summaries[0]
+    assert result.conclusion == result.places[0].comment == "용산가족공원을 추천합니다."
+    assert result.places[0].name == CORE.MUSEUM_SITE

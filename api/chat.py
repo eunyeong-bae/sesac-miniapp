@@ -58,7 +58,7 @@ def _status(summary):
         "rain_forecast": summary.get("오늘 비·눈 예보"),
         "fine_dust": summary.get("미세먼지 등급"),
         "best_hour": int(best[:2]) if best else None,
-        "zone_notice": summary.get("구역 안내"),
+        "zone_notice": summary.get("관람 안내") if summary["장소명"] == core.MUSEUM_SITE else summary.get("구역 안내"),
         "visit_state": summary.get("지금 입장 불가") or summary.get("관람 상태"),
     }
 
@@ -127,7 +127,7 @@ def build_ranking(reply, by_name):
     for name in order:
         rank, summary = ranks.get(name, {}), summaries[name]
         notes = [
-            f"지금 입장 불가({summary['지금 입장 불가']})" if summary.get("지금 입장 불가") else "",
+            core.entry_note(summary),
             f"도로 상황 {rank['도로 상황'] or '정보 없음'}" if "도로 상황" in rank else "",
             "지하철역 정보 없음" if "지하철역" in rank and not rank["지하철역"] else "",
             summary.get("일부 안내") or "",
@@ -159,9 +159,7 @@ def build_reply(reply, by_name):
     )
     if kind == "check":
         summary = reply["summaries"][0]
-        visit = core.palace_visit(reply["place_name"]) or {}  # 아직 문을 열지 않은 것도 카드에 보여 줍니다
-        now = {**summary, "지금 입장 불가": visit.get("지금 입장 불가")}
-        answer.place = PlaceCard(**_place(by_name[reply["place_name"]]), **_status(now))
+        answer.place = PlaceCard(**_place(by_name[reply["place_name"]]), **_status(summary))
         answer.sources = [live_source(summary)]
     elif kind == "access":
         topics = [topic for topic in core.ACCESS_TOPICS if topic in reply["access"]]

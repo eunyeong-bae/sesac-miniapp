@@ -105,6 +105,8 @@ def build_now(place, citydata, on=None):
         return PlaceNow(**base, level=None, good_now=False, best_hour=None, visit_state=None, event_count=0)
     on = on or today()
     summary, forecasts, visit = core.place_status(place["name"], citydata)
+    if place["name"] == core.MUSEUM_SITE:
+        base["zone_notice"] = visit["안내"]
     level = summary.get("혼잡도 단계")
     best = next((item for item in forecasts if item["추천"]), None)
     return PlaceNow(

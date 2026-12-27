@@ -129,7 +129,7 @@ class PlaceNow(Place):
     zone_notice: str | None = None
     good_now: bool  # 지금 여유롭고 비가 오지 않으며 들어갈 수 있습니다
     best_hour: int | None
-    visit_state: str | None  # 고궁에만 있습니다
+    visit_state: str | None  # 관람 시간 제한이 있는 곳
     event_count: int
 
 

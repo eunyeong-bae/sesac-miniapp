@@ -34,7 +34,7 @@ function Facts({ place }: { place: PlaceCard }) {
     ["비·눈 예보", place.rainForecast],
     ["미세먼지", place.fineDust],
     ["관람", isClosed && place.visitState],
-    ["구역", place.zoneNotice],
+    ["안내", place.zoneNotice],
     ["추천 시간", place.bestHour !== null && hourText(place.bestHour)],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]));
   return (

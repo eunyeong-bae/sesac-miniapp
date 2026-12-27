@@ -199,6 +199,11 @@ def resolve(state):
             return {**update, "live_reply": reply(text, options=matches, query=name, task=next_task)}
         # "덕수궁"처럼 말한 이름을 함께 넘겨, 묶인 장소에서도 그 궁의 관람 시간으로 판단하게 합니다.
         found = {**matches[0], "asked": name}
+        if found["name"] == core.MUSEUM_SITE:
+            # 모델이 묶인 전체 이름을 돌려줘도 사용자가 공원만 물었다면 그대로 유지합니다.
+            question = state["question"].replace(" ", "")
+            if core.FAMILY_PARK in question and core.MUSEUM not in question:
+                found["asked"] = core.FAMILY_PARK
         same = next((place for place in selected if place["code"] == found["code"]), None)
         if same and task["action"] == "distance" and core.distance_spot(same) != core.distance_spot(found):
             selected.append(found)  # "창덕궁에서 종묘 멀어?"처럼 묶인 장소 안에서도 따로 잴 수 있습니다

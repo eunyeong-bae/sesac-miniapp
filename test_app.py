@@ -281,9 +281,8 @@ def test_rank_places_by_traffic():
 TEST_NOW = datetime(2026, 12, 15, 17, 25)
 
 
-def make_forecast_citydata(hours):
-    """(시각, 혼잡도, 강수 종류) 목록으로 TEST_NOW 날짜의 예측 응답을 만듭니다. 강수가 None이면 날씨 예보를 뺍니다."""
-    today = TEST_NOW
+def make_forecast_citydata(hours, today=TEST_NOW):
+    """(시각, 혼잡도, 강수 종류) 목록으로 지정한 날짜의 예측 응답을 만듭니다. 강수가 None이면 날씨 예보를 뺍니다."""
     return {
         "LIVE_PPLTN_STTS": [{"FCST_PPLTN": [
             {
@@ -347,6 +346,40 @@ def test_visit_time_with_weather():
     assert today_rain([(17, "여유", "없음")]) == "없음"
     assert today_rain([(17, "여유", None)]) is None
     assert core.summarize_weather_forecast({"WEATHER_STTS": None}) == {}
+
+
+def test_museum_hours():
+    def check(at, expected, reason, asked=""):
+        now = datetime.fromisoformat(at)
+        data = make_forecast_citydata([(h, "여유" if h in (9, 20) else "보통", "없음")
+                                       for h in (9, 10, 16, 17, 20, 21)], now)
+        data["LIVE_PPLTN_STTS"][0]["AREA_CONGEST_LVL"] = "여유"
+        summary, forecasts, visit = core.place_status(core.MUSEUM_SITE, data, asked, now=now)
+        assert summary.get("추천 방문 시간") == expected, summary
+        assert [f["시각"].strftime("%H:%M") for f in forecasts if f["추천"]] == ([expected] if expected else [])
+        if asked == core.FAMILY_PARK:
+            assert visit is None and "관람 안내" not in summary
+        else:
+            assert reason in visit["안내"], visit
+            assert (visit["상태"] is None) == (expected is not None or "예측" in reason)
+            with patch.object(core, "museum_visit", return_value=core.museum_visit(now)):
+                assert core._entry_values(core.MUSEUM_SITE, asked).get("지금 입장 불가") == visit["지금 입장 불가"]
+        return summary
+
+    check("2026-12-27T08:00", "10:00", "09:30")
+    check("2026-12-27T16:00", "16:00", "17:30")
+    check("2026-12-27T16:15", None, "예측")
+    check("2026-12-27T17:00", None, "마감")
+    check("2026-12-27T18:00", None, "17:00", core.MUSEUM)
+    check("2026-12-27T18:00", "20:00", "", core.FAMILY_PARK)
+    check("2026-12-23T18:00", "20:00", "20:30")
+    check("2026-12-26T20:30", None, "마감")
+    for day in ("2026-01-01", "2026-02-17", "2026-09-25", "2027-02-07", "2027-09-15"):
+        check(day + "T10:00", None, "전체가 휴관")
+    for day in ("2026-03-02", "2026-06-01", "2026-09-07", "2026-12-07"):
+        result = check(day + "T10:00", None, "야외전시장은 엽니다")
+        assert "상설전시관" in result["관람 안내"] and "특별전시실 1·2" in result["관람 안내"]
+    check("2026-12-14T10:00", "10:00", "17:30")
 
 
 def test_palace_holidays():
@@ -1151,7 +1184,7 @@ def test_bukchon_comparison():
         now = datetime(2026, 12, 23, hour)
         with (
             patch.object(core, "_current_hour", return_value=now),
-            patch.object(core, "palace_visit", side_effect=lambda name, asked="": original_visit(name, now, asked)),
+            patch.object(core, "visit_for", side_effect=lambda name, asked="": original_visit(name, now, asked)),
             patch.object(core, "classify_condition", return_value="기본"),
             patch.object(core, "get_citydata", side_effect=citydata),
             patch.object(core, "ChatUpstage") as model,
@@ -1334,6 +1367,26 @@ def wiki_revision_rows():
         yield f"대화 점검 {i}", label, "예" if ok else "아니요", f"{source} / {answer}"
 
 
+def museum_chat_rows():
+    places = core.load_places()
+    for name in (core.MUSEUM, core.FAMILY_PARK):
+        question = f"{name} 지금 가도 돼?"
+        history = [{"role": "user", "text": question}]
+        replies = chat_graph.invoke({"question": question, "history": history, "places": places})["replies"]
+        answer = " / ".join(r["text"] for r in replies)
+        ok = [r.get("kind") for r in replies] == ["check"]
+        if ok:
+            summary = replies[0]["summaries"][0]
+            ok = summary["장소명"] == core.MUSEUM_SITE
+            if name == core.MUSEUM:
+                ok = ok and "관람 안내" in summary and summary["관람 안내"] in answer
+                if summary.get("지금 입장 불가") and summary["관람 상태"] != "관람 가능":
+                    ok = ok and "추천 방문 시간" not in summary
+            else:
+                ok = ok and "관람 안내" not in summary and not re.search("입장 마감|휴관|휴실", answer)
+        yield name, question, "예" if ok else "아니요", answer
+
+
 def main():
     load_dotenv(".env", override=True)
     test_find_mismatches()
@@ -1343,6 +1396,7 @@ def main():
     test_rank_blocked_palace()
     test_visit_time_with_weather()
     test_palace_visit_time()
+    test_museum_hours()
     test_palace_holidays()
     test_find_places()
     test_summarize_access()
@@ -1412,6 +1466,7 @@ def main():
 
     rows.extend(wiki_chat_rows())
     rows.extend(wiki_revision_rows())
+    rows.extend(museum_chat_rows())
     table = [
         "| 번호 | 입력 | 판단 | 근거 |",
         "|---|---|---|---|",

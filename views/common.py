@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from chat_graph import FEATURE_ERRORS
-from core import ACCESS_TOPICS, KEY_HELP, SeoulAPIError, has_access_info
+from core import ACCESS_TOPICS, KEY_HELP, SeoulAPIError, entry_note, has_access_info
 from rag import GuideSearchError
 
 def weather_theme(summary):
@@ -140,6 +140,8 @@ def render_metric_cards(summary, forecasts, key=""):
         )
     visit_state = summary.get("관람 상태", "관람 가능")
     visit_time = display_value(summary.get("추천 방문 시간")) if visit_state == "관람 가능" else visit_state
+    if visit_state == "관람 가능" and "관람 안내" in summary and "추천 방문 시간" not in summary:
+        visit_time = "추천 시간 없음"
     if notice := summary.get("구역 안내"):
         if "추천 방문 시간" not in summary:
             visit_time = "추천 시간 없음"
@@ -151,7 +153,7 @@ def render_metric_cards(summary, forecasts, key=""):
         st.metric(
             "🕒 추천 방문 시간",
             visit_time,
-            delta=visit_note or None,
+            delta=visit_note if visit_note and visit_note != visit_time else None,
             delta_color="off",
             delta_arrow="off",
             border=False,
@@ -266,8 +268,8 @@ def render_rank_cards(comparison, rank_info, summaries, key=""):
             st.markdown(f"### {title}")
             # 들어갈 수 없는 고궁을 먼저 알리고, 교통 조건이면 순위에 쓴 값을 보여 줍니다. 지하철역은 대부분 있으므로 없는 곳만 표시합니다.
             facts = []
-            if blocked := ranked_place.get("지금 입장 불가"):
-                facts.append(f"🚫 지금 입장 불가({blocked})")
+            if blocked := entry_note(ranked_place):
+                facts.append(f"🚫 {blocked}")
             if "도로 상황" in ranked_place:
                 facts.append(f"도로 상황 {ranked_place['도로 상황'] or '정보 없음'}")
             if "지하철역" in ranked_place and not ranked_place["지하철역"]:

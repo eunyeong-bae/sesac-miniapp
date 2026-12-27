@@ -7,7 +7,7 @@ const UNKNOWN = "정보 없음";
 /** 오늘 갈 수 있는지와 추천 시간입니다. 판정은 API(core.py)가 하고 여기서는 보여 주기만 합니다. */
 function verdict({ visit, recommendation, zoneNotice: placeNotice }: PlaceDetail) {
   if (visit && !visit.isOpen) {
-    return { label: "오늘은 들어갈 수 없어요", headline: visit.state, text: visit.notice };
+    return { label: "오늘 관람 안내", headline: visit.state, text: visit.notice };
   }
   if (recommendation) {
     return { label: "오늘 추천 시간", headline: hourText(recommendation.hour), text: [recommendation.reason, placeNotice].filter(Boolean).join(" ") };
@@ -18,7 +18,7 @@ function verdict({ visit, recommendation, zoneNotice: placeNotice }: PlaceDetail
   return {
     label: "오늘 추천 시간",
     headline: visit?.state === "곧 입장 마감" ? "곧 입장 마감" : "추천할 시간이 없어요",
-    text: "오늘 남은 시간에는 추천할 만한 때가 없어요. 내일 다시 확인해 주세요.",
+    text: visit ? "" : "오늘 남은 시간에는 추천할 만한 때가 없어요. 내일 다시 확인해 주세요.",
   };
 }
 
@@ -41,7 +41,7 @@ export function VisitCard({ place }: { place: PlaceDetail }) {
       <SnowCap className="bottom-[calc(100%-2px)] left-[18px] h-[22px] w-[calc(100%-36px)] -scale-x-100" />
       <p className="text-sub">{label}</p>
       <p className="mt-0.5 text-[30px] leading-tight font-bold tracking-tight">{headline}</p>
-      <p className="mt-2 leading-relaxed">{text}</p>
+      {text && <p className="mt-2 leading-relaxed">{text}</p>}
       {visit?.isOpen && <p className="mt-2 leading-relaxed text-gold-800">{visit.notice}</p>}
       <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[20px] bg-line">
         {facts.map(([name, value]) => (

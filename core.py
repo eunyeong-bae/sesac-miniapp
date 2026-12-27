@@ -650,6 +650,50 @@ def palace_visit(place_name, now=None, asked=""):
     return visit
 
 
+MUSEUM = "국립중앙박물관"
+FAMILY_PARK = "용산가족공원"
+MUSEUM_SITE = f"{MUSEUM}·{FAMILY_PARK}"
+MUSEUM_OPEN = time(9, 30)
+
+
+def museum_visit(now):
+    """wiki/장소/국립중앙박물관.md 기준. 묶인 장소의 관람 추천은 실내 전시 기준입니다."""
+    late = now.weekday() in (2, 5)
+    end = time(21) if late else time(17, 30)
+    cutoff = time(20, 30) if late else time(17)
+    hours = f"오늘 {MUSEUM} 관람 시간은 {MUSEUM_OPEN:%H:%M}~{end:%H:%M}이고 입장 마감은 {cutoff:%H:%M}입니다."
+    holiday = holiday_name(now)
+    state = None
+    before = now.time() < MUSEUM_OPEN
+    if (now.month, now.day) == (1, 1) or holiday in ("설날", "추석"):
+        state = "박물관 휴관"
+        notice = f"오늘은 {holiday or '1월 1일'}이라 {MUSEUM} 전체가 휴관합니다."
+    elif now.month % 3 == 0 and now.day <= 7 and now.weekday() == 0:
+        state = "상설전시관 휴실"
+        notice = (f"오늘은 {now.month}월 첫째 월요일이라 {MUSEUM} 상설전시관과 특별전시실 1·2가 쉽니다. "
+                  "야외전시장은 엽니다.")
+    elif now.time() >= cutoff:
+        state = "박물관 입장 마감"
+        notice = f"오늘 {MUSEUM} 입장은 {cutoff:%H:%M}에 마감됐어요. 관람 종료는 {end:%H:%M}입니다."
+    else:
+        notice = ("아직 개관 전입니다. " if before else "지금 입장할 수 있습니다. ") + hours
+    if state or before:
+        notice += f" 이 안내는 {FAMILY_PARK}에는 적용되지 않습니다."
+    return {
+        "개장": MUSEUM_OPEN, "추천 시작": now, "입장 마감": cutoff, "상태": state,
+        "지금 입장 불가": state or ("박물관 개관 전" if before else None),
+        "짧은 안내": state or f"박물관 입장 마감 {cutoff:%H:%M}", "일부 안내": "", "안내": notice,
+    }
+
+
+def visit_for(place_name, asked="", now=None):
+    if place_name in (MUSEUM_SITE, MUSEUM):
+        if FAMILY_PARK in asked and MUSEUM not in asked:
+            return None
+        return museum_visit(now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None))
+    return palace_visit(place_name, now=now, asked=asked)
+
+
 # 새벽은 늘 한산해서, 시간을 막지 않으면 "새벽 1시"를 추천합니다. 밤에만 하는 행사는 events.py의 night_hours가 따로 다룹니다.
 OUTING_START, OUTING_END = time(9, 0), time(22, 0)
 
@@ -672,7 +716,7 @@ def in_red_zone_hours(at):
 def summarize_forecasts(citydata, now=None, visit=None, *, red_zone=False):
     """예측 목록을 차트 데이터로 만들고, 오늘 9시부터 22시 전까지에서 비·눈이 없고 가장 한산한 시간을 고릅니다.
 
-    visit(palace_visit의 결과)가 있으면 궁에 들어갈 수 있는 시각 중에서만 고릅니다.
+    관람 안내가 있으면 해당 시설에 들어갈 수 있는 시각 중에서만 고릅니다.
     """
     population = first_record(citydata.get("LIVE_PPLTN_STTS"))
     raw_forecasts = population.get("FCST_PPLTN")
@@ -710,7 +754,8 @@ def summarize_forecasts(citydata, now=None, visit=None, *, red_zone=False):
         if is_today and forecast_time >= current_hour and is_outing_time(forecast_time):
             # 마감 시각에 맞춰 가면 놓칠 수 있어 마감보다 이른 시각만 남깁니다.
             can_enter = last_entry is None or (
-                visit["상태"] is None and PALACE_OPEN <= forecast_time.time() < last_entry
+                visit["상태"] is None and visit.get("개장", PALACE_OPEN) <= forecast_time.time() < last_entry
+                and forecast_time >= visit.get("추천 시작", current_hour)
             )
             if red_zone:
                 can_enter = can_enter and in_red_zone_hours(forecast_time)
@@ -1056,22 +1101,27 @@ def feature_access(place_code, place_name, topics=(), question=""):
     return answer, access, records
 
 
-def place_status(place_name, citydata, asked="", with_hours=False):
+def place_status(place_name, citydata, asked="", with_hours=False, now=None):
     """장소 하나의 (요약, 혼잡 예측, 관람 안내)를 계산합니다. Solar를 부르지 않아 API 서버(api/)도 함께 씁니다."""
     summary = summarize_citydata(place_name, citydata)
-    visit = palace_visit(place_name, asked=asked)
+    now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    visit = visit_for(place_name, asked, now)
     red_zone = place_name == BUKCHON
-    forecasts, recommendation = summarize_forecasts(citydata, visit=visit, red_zone=red_zone)
+    forecasts, recommendation = summarize_forecasts(citydata, now=now, visit=visit, red_zone=red_zone)
     if red_zone:
         summary["구역 안내"] = ZONE_NOTICE
     if recommendation:
         summary.update(recommendation)
     if visit:
+        if place_name in (MUSEUM_SITE, MUSEUM) and not recommendation and not visit["상태"]:
+            visit["안내"] += " 오늘 입장 마감 전에 추천할 수 있는 혼잡도 예측 시각이 남아 있지 않아요."
+        if visit["지금 입장 불가"]:
+            summary["지금 입장 불가"] = visit["지금 입장 불가"]
         is_closing = visit.get("곧 마감") and not recommendation
         summary["관람 상태"] = visit["상태"] or ("곧 입장 마감" if is_closing else "관람 가능")
         summary["관람 안내"] = visit["안내"]
         summary["관람 짧은 안내"] = visit["짧은 안내"]
-    summary.update(summarize_weather_forecast(citydata, with_hours=with_hours))
+    summary.update(summarize_weather_forecast(citydata, with_hours=with_hours, now=now))
     return summary, forecasts, visit
 
 
@@ -1080,6 +1130,14 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
     citydata = citydata or get_citydata(place_code)
     # 시간별 예보는 길어서, 챗봇처럼 질문이 있을 때만 넘깁니다.
     summary, forecasts, visit = place_status(place_name, citydata, asked=asked, with_hours=bool(question))
+    museum = place_name in (MUSEUM_SITE, MUSEUM) and visit is not None
+    if museum and not (WEATHER_PATTERN.search(question) or CROWD_PATTERN.search(question)):
+        answer = visit["안내"]
+        if not visit["상태"] and (level := summary.get("혼잡도 단계")):
+            answer += f" 현재 혼잡도는 ‘{level}’입니다."
+        if best := summary.get("추천 방문 시간"):
+            answer += f" 추천 방문 시간은 {best}입니다. {summary['추천 이유']}"
+        return answer, summary, forecasts, summarize_access(place_name, citydata)
     if place_name == BUKCHON and (TIME_PATTERN.search(question) or "추천" in question) and not (
         WEATHER_PATTERN.search(question) or CROWD_PATTERN.search(question)
     ):
@@ -1088,7 +1146,13 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
     if answer := closed_answer(summary, question):
         return answer, summary, forecasts, summarize_access(place_name, citydata)
     shown = focus_summary(summary, question)
+    if place_name == MUSEUM_SITE and not visit:
+        shown = {**shown, "장소명": FAMILY_PARK}
+    if museum:
+        shown = {k: v for k, v in shown.items() if not k.startswith(("관람", "추천", "지금 입장"))}
     note = GUIDE_ANSWER_NOTE.format(answer=guide_answer) if guide_answer else ""
+    if museum:
+        note += "\n혼잡도나 날씨만 답하고 방문 가능 여부와 추천 시간은 쓰지 마세요."
     if OPENING_HOURS_PATTERN.search(guide_answer):
         note += CLOSED_NOTE
         # 관람 시간을 반영하지 못하는 장소(광화문·덕수궁 등)는 추천 방문 시간을 설명에 쓰지 않습니다.
@@ -1114,6 +1178,8 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
     answer = model.invoke(messages).content
+    if museum and (VISIT_PATTERN.search(question) or TIME_PATTERN.search(question)):
+        answer += " " + visit["안내"]
     if place_name == BUKCHON:
         answer = bukchon_answer(answer, summary, question)
     return answer, summary, forecasts, summarize_access(place_name, citydata)
@@ -1167,18 +1233,27 @@ def _rank_factor_values(place_name, citydata, basis):
 
 
 def _entry_values(place_name, asked=""):
-    """고궁이면 비교에 쓸 관람 안내를 돌려줍니다. 지금 들어갈 수 없거나 일부만 닫았을 때는 그 까닭을 함께 넣습니다."""
-    visit = palace_visit(place_name, asked=asked)
+    """고궁이나 박물관이면 비교에 쓸 관람 안내를 돌려줍니다. 지금 들어갈 수 없거나 일부만 닫았을 때는 그 까닭을 함께 넣습니다."""
+    visit = visit_for(place_name, asked)
     if visit is None:
         return {}
     values = {"관람 안내": visit["안내"], "지금 입장 불가": visit["지금 입장 불가"], "일부 안내": visit["일부 안내"]}
     return {key: value for key, value in values.items() if value}
 
 
+def entry_note(summary):
+    blocked = summary.get("지금 입장 불가")
+    if not blocked:
+        return ""
+    return blocked if summary["장소명"] == MUSEUM_SITE else f"지금 입장 불가({blocked})"
+
+
 def blocked_conclusion(summaries):
     """모든 곳이 지금 들어갈 수 없으면 총평을 만들고, 아니면 None을 돌려줍니다. Solar는 그래도 1위를 추천합니다."""
     if not all(summary.get("지금 입장 불가") for summary in summaries):
         return None
+    if any(item["장소명"] == MUSEUM_SITE for item in summaries):
+        return " ".join(item["관람 안내"] for item in summaries)
     reasons = ", ".join(f"{summary['장소명']}({summary['지금 입장 불가']})" for summary in summaries)
     return f"지금은 들어갈 수 있는 곳이 없어요: {reasons}. 지금 갈 수 있는 다른 장소와 비교해 보세요."
 
@@ -1193,7 +1268,7 @@ def apply_bukchon_notice(result, summaries, rank_info):
         if others:
             result.conclusion += f" 다른 후보 중에서는 {others[0]} 방문을 고려해 보세요."
         elif any(item.get("지금 입장 불가") for item in summaries):
-            result.conclusion += " 다른 후보도 지금은 입장할 수 없어요."
+            result.conclusion += " " + " ".join(item["관람 안내"] for item in summaries if item.get("지금 입장 불가"))
         for place in result.places:
             if place.name == BUKCHON:
                 place.comment = "표시된 순위는 실시간 조건을 비교한 결과예요. 지금은 레드존 관광 시간이 아니에요."
@@ -1250,8 +1325,15 @@ def feature_2(candidates, condition):
         notices = {summary["장소명"]: summary["관람 안내"] for summary in summaries if summary.get("지금 입장 불가")}
         for place in result.places:
             place.comment = notices.get(place.name, place.comment)
+        if MUSEUM_SITE in notices and rank_info and not rank_info[0].get("지금 입장 불가"):
+            result.conclusion = f"지금은 {rank_info[0]['장소명']} 방문을 먼저 고려해 보세요. {notices[MUSEUM_SITE]}"
         if any(place["name"] == BUKCHON for place in candidates):
             apply_bukchon_notice(result, summaries, rank_info)
+        # 공원만 비교할 때도 카드와 순위의 조회 키는 서울시의 묶인 장소명을 유지합니다.
+        if any(item["장소명"] == MUSEUM_SITE and "관람 안내" not in item for item in summaries):
+            result.conclusion = result.conclusion.replace(MUSEUM_SITE, FAMILY_PARK)
+            for place in result.places:
+                place.comment = place.comment.replace(MUSEUM_SITE, FAMILY_PARK)
     return result, rank_info, summaries
 
 

@@ -162,7 +162,7 @@ if saved_result := st.session_state.get("feature_1_result"):
             )
         else:
             st.info("시간대별 혼잡 예측 정보가 없습니다.")
-        if "구역 안내" not in summary:
+        if "구역 안내" not in summary and "관람 안내" not in summary:
             st.caption("운영 시간은 장소마다 다르니 방문 전에 확인하세요.")
 
     with ai_col.container(border=True, key="glass-ai-judgment"):
