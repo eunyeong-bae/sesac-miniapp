@@ -69,7 +69,7 @@ export function AccessInfo({ place }: { place: PlaceDetail }) {
           </a>
         ))}
       </div>
-      <div className="mt-6">
+      <div className="mt-9">
         <AccessTopics access={place} />
       </div>
     </>

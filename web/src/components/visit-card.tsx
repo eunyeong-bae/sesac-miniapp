@@ -34,14 +34,21 @@ export function VisitCard({ place }: { place: PlaceDetail }) {
       className="order-first w-full rounded-[28px] bg-gold-50 p-6 lg:sticky lg:top-20 lg:order-none lg:w-[360px] lg:flex-none"
     >
       <p className="text-sub">{label}</p>
-      <p className="mt-0.5 text-[34px] leading-tight font-bold tracking-tight">{headline}</p>
+      <p className="mt-0.5 text-[30px] leading-tight font-bold tracking-tight">{headline}</p>
       <p className="mt-2 leading-relaxed">{text}</p>
       {visit?.isOpen && <p className="mt-2 leading-relaxed text-gold-800">{visit.notice}</p>}
       <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[20px] bg-line">
         {facts.map(([name, value]) => (
           <div key={name} className="bg-white px-4 py-3.5">
-            <dt className="text-[15px] text-sub">{name}</dt>
-            <dd className="mt-0.5 text-lg leading-snug font-bold">{value || UNKNOWN}</dd>
+            <dt className="text-sm text-sub">{name}</dt>
+            <dd className="mt-0.5 leading-normal font-bold">
+              {/* "15시 눈날림, 16시 눈"처럼 여러 시간대가 오면 한 줄에 하나씩 보여 줍니다. */}
+              {(value || UNKNOWN).split(", ").map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </dd>
           </div>
         ))}
       </dl>
