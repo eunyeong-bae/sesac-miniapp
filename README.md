@@ -378,5 +378,6 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-27 | 길어진 수정 이력 표를 접었다 펼 수 있게 바꾸기 | README.md, CLAUDE.md | 표를 접어 두고 제목을 누르면 펼쳐지게 함. 적힌 내용은 그대로 둠 |
 | 2026-12-27 | 도구가 불린 화면 캡처를 과제 칸에 넣기 | README.md, images/tool-parking-fee.png | 배포된 Streamlit 앱에서 찍은 주차 요금 계산 화면을 추가함 |
 | 2026-12-27 | 입장 마감까지 남은 시간, 고궁 요금, 장소 사이 거리 도구를 차례로 만들기 | core.py, rag.py, chat_graph.py, views/chat.py, api/chat.py, api/schemas.py, api/test_chat.py, web/src/lib/types.ts, test_app.py, test_log.md, README.md, CLAUDE.md | "지금 가면 얼마나 볼 수 있어?", "어른 2명, 7살 아이 1명이면 얼마야?", "경복궁에서 북촌 멀어?"에 코드가 계산한 값으로 답함. DDP 주차 요금이 한 곳만 나오던 문제도 고치고, 핵심 개념의 행 번호를 지금 코드에 맞춤 |
+| 2026-12-27 | 큰 모니터에서 배너 양옆의 다음 배너가 길게 보이는 것 막기 | web/src/components/event-banner.tsx | 배너를 자르는 틀을 본문 너비(1200px)로 제한해 배너 하나만 보이게 함. 넘어갈 때 양 끝은 부드럽게 흐려짐 |
 
 </details>

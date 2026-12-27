@@ -66,10 +66,11 @@ export function EventBanner({ events, today }: { events: CityEvent[]; today: str
   const offset = count > 1 ? 1 : 0;
   const current = count > 1 ? slide.position : 0;
 
+  // 틀을 본문 너비(1200px)로 막아, 넓은 화면에서도 양옆 배너가 보이지 않게 합니다. 넘어갈 때는 양 끝 20px이 흐려집니다.
   return (
     <section
       aria-label="축제 소식"
-      className="overflow-hidden pt-7 [--slide:min(1160px,calc(100%-40px))]"
+      className="mx-auto max-w-[1200px] overflow-hidden pt-7 [--slide:min(1160px,calc(100%-40px))] min-[1200px]:mask-x-from-[calc(100%-20px)]"
       onPointerEnter={() => setIsHeld(true)}
       onPointerLeave={() => setIsHeld(false)}
       onFocus={() => setIsHeld(true)}
