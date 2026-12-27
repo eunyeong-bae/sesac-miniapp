@@ -7,6 +7,7 @@
 ## 공개 URL
 
 https://sesac-miniapp-dinxtpslndzdwd8wegx7af.streamlit.app/
+https://seoul-nadeuri.vercel.app/ (새 화면)
 https://sesac-miniapp-presentation.vercel.app/
 
 ## 파일 안내
@@ -337,3 +338,9 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-27 | 대화 횟수를 세는 테이블 만들기 | CLAUDE.md | Supabase에 `outing_chat_usage` 테이블을 만들고 행 보안을 켬. 동시에 12번 물어도 6번까지만 통과하는 것을 확인함 |
 | 2026-12-27 | Vercel 배포 준비 | api/vercel.json, web/vercel.json, CLAUDE.md | 서버 위치를 서울로 정하고, `api/` 폴더만 떼어 배포와 같은 조건에서 장소, 행사, 대화가 되는지 확인함. 배포에 필요한 설정과 환경 변수 이름을 정리함 |
 | 2026-12-27 | main에 합치기 전 테스트에서 맞는 답이 "아니요"로 나오는 문제 고치기 | test_app.py, CLAUDE.md | 검사용 Solar가 눈 예보를 지금 날씨로, 관람 시작 시각을 추천 시각으로 잘못 뽑은 값을 코드로 바로잡음. 일부러 틀리게 쓴 답 5종은 여전히 "아니요"가 나오는 것을 확인함 |
+| 2026-12-27 | 장소 상세 카드의 글자가 커 보이는 문제 고치기 | web/src/components/visit-card.tsx, web/src/app/globals.css, CLAUDE.md | 혼잡도와 기온 같은 값과 추천 시간의 글자를 줄이고, 비·눈 예보를 시간대마다 한 줄씩 보여 줌. 아이폰에서 키보드를 열 때 대화창 아래로 뒤 화면이 비치지 않게 숨김 |
+| 2026-12-27 | 가는 방법에서 지도 버튼과 지하철 내용 사이 띄우기 | web/src/components/access-info.tsx | 버튼과 목록 사이를 24px에서 36px로 넓힘 |
+| 2026-12-27 | 눈송이를 레퍼런스처럼 바꾸고 카드 위에 눈이 쌓이는 효과 넣기 | web/src/components/snow.tsx, web/src/components/weather-effect.tsx, web/src/components/place-photos.tsx, web/src/components/visit-card.tsx, web/src/components/chat-widget.tsx, web/src/app/globals.css, CLAUDE.md | 크기와 빠르기가 다른 눈송이가 바람에 흔들리며 내리게 바꾸고, 눈이 오는 장소에서만 사진, 추천 시간 카드, 대화 버튼 위에 눈이 천천히 쌓이게 함 |
+| 2026-12-27 | 시간대별 혼잡도까지 내려가면 눈이 내리지 않게 하기 | web/src/components/snow.tsx, CLAUDE.md | 소개 다음 구역이 화면 가운데에 오면 내리는 눈이 서서히 사라지고, 위로 돌아오면 다시 내리게 함 |
+| 2026-12-27 | 비도 시간대별 혼잡도부터 멈추고, 비 효과를 더 자연스럽게 바꾸기 | web/src/components/rain.tsx, web/src/components/particle-canvas.ts, web/src/components/snow.tsx, web/src/components/weather-effect.tsx, web/src/components/place-photos.tsx, web/src/components/visit-card.tsx, web/src/components/chat-widget.tsx, web/src/app/globals.css, CLAUDE.md | 물방울 그림과 허공의 물결을 없애고 가는 빗줄기가 사진, 카드, 버튼 윗면에 닿을 때만 작게 튀게 함. 비와 눈이 사라지는 동작을 한곳에서 맡게 함 |
+| 2026-12-27 | 고친 화면 배포하기 | CLAUDE.md, README.md | 새 화면과 API 서버의 배포 주소를 적고, 배포 전이라고 적힌 설명을 고침 |

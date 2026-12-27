@@ -6,6 +6,8 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 
 - 배포: Streamlit Community Cloud (main 브랜치 자동 배포)
   https://sesac-miniapp-dinxtpslndzdwd8wegx7af.streamlit.app/
+- 새 화면 배포: Vercel (main 브랜치 자동 배포, 2026-12-27부터) https://seoul-nadeuri.vercel.app
+  API 서버는 https://sesac-miniapp-api.vercel.app
 - 발표 자료: presentation/index.html (Vercel 배포)
 - Codex 규칙은 AGENTS.md 에 있다. 같은 규칙을 따른다: @AGENTS.md
 
@@ -22,11 +24,11 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 
 ## 새 화면(web/, api/)
 - 켜기: `cd api && uv run uvicorn main:app --reload` 다음 `cd web && npm run dev` (http://localhost:3000). 키는 맨 위 `.env`를 쓴다
-- 진행 상황: 장소 상세, 홈, 대화, 장소 사진과 소개 글, 지도까지 완료. 다음은 Vercel 배포. 색 이름은 `gold-*`이고 계절마다 값이 바뀐다
+- 진행 상황: 장소 상세, 홈, 대화, 장소 사진과 소개 글, 지도, Vercel 배포까지 완료. 색 이름은 `gold-*`이고 계절마다 값이 바뀐다
 - `api/`는 패키지 목록(`api/pyproject.toml`)을 따로 둔다. Vercel의 Python 한도가 500MB인데 streamlit을 넣으면 552MB다(2026-12-25 측정).
   맨 위 `pyproject.toml`과 같이 쓰는 패키지는 버전을 맞춘다
 - 판정은 `core.py`의 `place_status`가 하고 `api/places.py`는 응답 모양만 바꾼다. 화면에서 다시 판정하지 않는다
-- `core.py`를 불러 쓰는 파일이 늘면 `api/build.py`의 `SHARED_FILES`에도 더한다. Vercel은 `api/`만 올리므로 배포할 때 복사한다(2026-12-27에 `api/`만 떼어 확인했고, Vercel에서는 아직 확인하지 않음)
+- `core.py`를 불러 쓰는 파일이 늘면 `api/build.py`의 `SHARED_FILES`에도 더한다. Vercel은 `api/`만 올리므로 배포할 때 복사한다(2026-12-27에 배포된 API에서 확인)
 - 응답 모양은 `api/schemas.py`와 `web/src/lib/types.ts` 두 곳에 있다. 함께 고친다
 - Next.js 16은 `cacheComponents`를 쓴다. 실시간 데이터는 `"use cache"`와 `cacheLife`로 1분마다 새로 받고, `params`를 읽는 부분은 `<Suspense>`로 감싼다.
   코드를 쓰기 전에 `web/node_modules/next/dist/docs/`에서 확인한다
@@ -40,6 +42,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 홈 검색창은 대화가 아니라 검색 결과(`/?q=`, `searchSections`)로 간다. 이름, 분류, 행사 장소에 낱말이 모두 들어 있는 장소와 행사를 보여 주고, 결과가 없을 때만 대화를 권한다
 - 플로팅 대화창(`chat-widget.tsx`)은 `layout.tsx`에 있어 화면을 옮겨도 열려 있고, `/chat`에서는 숨는다. 대화 화면과 `conversation.tsx`, 대화 상태를 함께 쓴다.
   640px 미만에서는 화면 전체를 덮는 modal로 열고, 그 안에서 장소로 이동하면 닫는다. 대화창 안에도 들어가는 카드는 화면 너비(`sm:`)가 아니라 칸 너비(`@container`, `@xl:`)로 열 수를 정한다
+  아이폰에서 키보드를 열면 대화창 아래로 뒤 화면의 글자가 비쳐서(2026-12-27 발생), 대화창이 다 올라온 뒤 뒤 화면을 `visibility: hidden`으로 숨긴다(`globals.css`)
 - Vercel 배포: 프로젝트를 둘로 나눈다. Root Directory가 하나는 `api`, 하나는 `web`이다. 서버 위치는 두 폴더의 `vercel.json`에서 서울(`icn1`)로 정했다(Supabase도 서울).
   환경 변수는 API에 `UPSTAGE_API_KEY`, `SEOUL_API_KEY`, `SUPABASE_DB_URL`, `CHAT_PROXY_SECRET`, 화면에 `API_URL`, `NEXT_PUBLIC_KAKAO_MAP_KEY`, `CHAT_PROXY_SECRET`이다.
   `NEXT_PUBLIC_`으로 시작하는 값은 빌드할 때 들어가므로 바꾸면 다시 배포한다. API가 꺼져 있어도 화면은 빌드된다.
@@ -57,9 +60,13 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   버튼처럼 생긴 링크에는 `data-press`를 붙인다. 줄 전체가 버튼인 목록은 `active:scale-100`으로 끄고 색만 바꾼다.
   구역마다 떠오르는 효과는 넣지 않고, 움직임을 줄이는 설정에서는 이동과 크기 변화를 뺀다
 - 장소 상세는 지금 비나 눈이 오면 화면 전체에 내리는 효과를 보여 준다(`weather-effect.tsx`). 비인지 눈인지는 `core.falling_now`가 정한다(섞여 오면 눈).
-  입자 층은 `z-0`이고 글자가 있는 부분은 `relative z-1`이라 글자를 가리지 않는다. 자리는 고정 시드로 정한다(서버와 브라우저가 같아야 한다).
-  CSS `animation`은 이름, 시간, 반복을 한 줄에 적는다. `animation-name`을 따로 적으면 빌드할 때 `infinite`가 빠져 한 번만 내린다(2026-12-25 발생).
-  개발 서버에서는 드러나지 않을 수 있으니 `npm run build` 결과로 확인한다
+  입자 층은 `z-0`이고 글자가 있는 부분은 `relative z-1`이라 글자를 가리지 않는다. 비(`rain.tsx`)와 눈(`snow.tsx`)은 저마다 캔버스 하나에 그리고,
+  크기 맞추기와 반복, 사라지기는 `particle-canvas.ts`가 함께 맡는다. 색(`rain`, `snow-*`)은 계절 색을 따르지 않고, 사진(`data-weather="photo"`) 위에서는 흰색이다
+  - 소개 다음 구역(보통 시간대별 혼잡도)의 위쪽이 화면 가운데를 넘으면 읽기 편하게 서서히 사라지고 그리기도 멈춘다. 위로 돌아오면 다시 내린다. 쌓인 눈은 그대로 둔다
+  - 비는 가까운 빗줄기만 사진, 카드, 대화 버튼(`data-weather`)의 윗면에 닿아 튄다. 빗줄기는 느리고 적게 둔다(빠르고 많다는 의견으로 여러 번 줄였다)
+  - 쌓인 눈(`SnowCap`)도 같은 세 곳에만 두고, 화면에 `data-snow`가 있을 때만 `globals.css`가 보여 준다
+  - CSS `animation`은 이름, 시간, 반복을 한 줄에 적는다. `animation-name`을 따로 적으면 빌드할 때 `infinite`가 빠져 한 번만 움직인다(2026-12-25 발생).
+    개발 서버에서는 드러나지 않을 수 있으니 `npm run build` 결과로 확인한다
 - 장소 사진: `web/src/lib/place-photos.json`에 장소 코드마다 한국관광공사 사진 주소를 많게는 5개 적어 둔다(121곳 중 68곳, 맨 앞이 대표 사진). 화면은 API를 부르지 않으므로 배포할 때 `TOUR_API_KEY`가 필요 없다.
   사진은 관광사진 정보(`PhotoGalleryService1`)와 국문 관광정보(`KorService2`)에서 찾아 눈으로 보고 골랐다. 이름만으로 고르면 주차장이나 다른 장소가 섞인다.
   고쳐 써도 되는 공공누리 1유형(`cpyrhtDivCd`가 Type1)만 쓴다. 3유형은 변경이 금지라 카드에 맞게 자르지 못한다(암사동 유적, 아차산, 청계산, 송현녹지광장, 청담동, 송리단길).
@@ -67,7 +74,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 장소 소개 글: `web/src/lib/place-intro.json`에 장소 코드마다 두 문장쯤 적어 둔다(121곳 중 69곳). 국문 관광정보(`detailCommon2`의 `overview`)에 있는 사실만 `~요` 말투로 직접 정리했다.
   원문을 그대로 쓰지 않는다. 길이와 말투가 제각각이고 배우 이름이나 오래된 시설 이야기가 섞여 있다. 운영 시간과 요금은 적지 않는다(바뀌면 틀린 안내가 된다). 글이 없는 장소는 `PlaceIntro`가 아무것도 보여 주지 않는다
 - 지도: 카카오맵 JavaScript API. 키는 `NEXT_PUBLIC_KAKAO_MAP_KEY`이고 `next.config.ts`가 맨 위 `.env`에서 이 키 하나만 읽는다(배포할 때는 Vercel 환경 변수).
-  브라우저에 보이는 키라서 카카오디벨로퍼스에 등록한 도메인에서만 작동한다. 지금은 `http://localhost:3000`만 등록했으므로 다른 포트에서는 401이 나고, 배포 주소를 더해야 한다.
+  브라우저에 보이는 키라서 카카오디벨로퍼스에 등록한 도메인에서만 작동한다. `http://localhost:3000`과 `https://seoul-nadeuri.vercel.app`을 등록했으므로 다른 포트나 미리보기 주소에서는 401이 난다.
   웹 지도는 하루 30만 건까지 무료이고, 개발자 계정에서 카카오맵을 처음 켠 앱에만 적용된다(2026-12-27 확인)
   - `kakao-map.tsx`의 `useKakaoMap`이 지도가 화면에 가까워졌을 때만 불러온다. 뒤에 열린 탭에서는 화면이 그려질 때까지 기다린다. 핀은 `MapPin`에 React 요소를 넣어 그려서 계절 색을 그대로 쓴다
   - 장소 상세의 작은 지도(`place-map.tsx`)는 휴대폰에서 터치를 받지 않는다(`pointer-coarse:pointer-events-none`). 카카오맵이 터치를 가로채 페이지가 내려가지 않기 때문이고, `draggable: false`로는 막히지 않는다
