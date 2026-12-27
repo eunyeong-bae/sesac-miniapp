@@ -1,5 +1,6 @@
 import { hourText } from "@/lib/format";
 import type { PlaceDetail } from "@/lib/types";
+import { SnowCap } from "./snow";
 
 const UNKNOWN = "정보 없음";
 
@@ -31,8 +32,10 @@ export function VisitCard({ place }: { place: PlaceDetail }) {
   return (
     <aside
       aria-label="오늘 방문 판단"
-      className="order-first w-full rounded-[28px] bg-gold-50 p-6 lg:sticky lg:top-20 lg:order-none lg:w-[360px] lg:flex-none"
+      data-weather="surface"
+      className="relative order-first w-full rounded-[28px] bg-gold-50 p-6 lg:sticky lg:top-20 lg:order-none lg:w-[360px] lg:flex-none"
     >
+      <SnowCap className="bottom-[calc(100%-2px)] left-[18px] h-[22px] w-[calc(100%-36px)] -scale-x-100" />
       <p className="text-sub">{label}</p>
       <p className="mt-0.5 text-[30px] leading-tight font-bold tracking-tight">{headline}</p>
       <p className="mt-2 leading-relaxed">{text}</p>

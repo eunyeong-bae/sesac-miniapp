@@ -7,6 +7,7 @@ import { resetChat, useChat } from "@/lib/chat-store";
 import { seoulToday } from "@/lib/format";
 import { AskForm, Conversation, useSources } from "./conversation";
 import { ChatIcon, CloseIcon, ExpandIcon } from "./icons";
+import { SnowCap } from "./snow";
 import { SourcePanel } from "./source-panel";
 
 const PHONE = "(max-width: 639px)";
@@ -101,8 +102,11 @@ export function ChatWidget() {
         aria-expanded={isOpen}
         tabIndex={isOpen ? -1 : undefined}
         onClick={() => setIsOpen(true)}
+        data-weather="surface"
         className="fixed right-5 bottom-[max(20px,env(safe-area-inset-bottom))] z-30 flex size-[60px] items-center justify-center gap-2 rounded-full bg-gold-300 font-bold shadow-pop hover:bg-gold-200 sm:right-6 sm:w-auto sm:px-6"
       >
+        <SnowCap isRound className="-top-1.5 left-0 h-[22px] w-full sm:hidden" />
+        <SnowCap className="bottom-[calc(100%-2px)] left-6 h-3.5 w-[calc(100%-48px)] max-sm:hidden" />
         <ChatIcon className="size-7 flex-none" />
         <span className="max-sm:sr-only">대화로 물어보기</span>
       </button>
