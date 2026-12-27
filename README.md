@@ -208,6 +208,9 @@ flowchart LR
 
 Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENTS.md 의 README 자동 기록 규칙).
 
+<details>
+<summary><b>수정 이력 펼쳐 보기</b></summary>
+
 | 날짜 | 받은 요청 | 바꾼 파일 | 바꾼 내용 |
 |---|---|---|---|
 | 2026-12-07 | 3줄 요약 AI 기능을 5줄 요약으로 수정 | app.py, README.md | AI 요약 지침과 화면의 제목·설명을 5줄 요약으로 변경 |
@@ -370,3 +373,6 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-27 | 주말 과제: 주차 요금 계산 도구 만들기 | core.py, chat_graph.py, views/chat.py, views/common.py, api/chat.py, api/schemas.py, api/test_chat.py, web/src/components/chat-answer.tsx, web/src/lib/types.ts, web/src/lib/chat-store.ts, test_app.py, test_log.md, CLAUDE.md, README.md | 주차할 시간을 말하면 모델이 `calculate_parking_fee`를 부르고, 코드가 서울시 데이터의 요금으로 계산해 돌려줌. 두 화면의 답 아래에 도구 이름과 결과를 보여 주고, 입장료와 함께 물을 때 답이 어긋나던 문제도 고침 |
 | 2026-12-27 | 새 화면에서는 주차 요금의 도구 이름과 계산 과정이 나오지 않게 하기 | api/chat.py, api/schemas.py, api/test_chat.py, web/src/components/chat-answer.tsx, web/src/lib/types.ts, CLAUDE.md | 새 화면에는 주차장별 금액만 보여 주고 API 응답에서도 도구 이름과 계산 과정을 뺌. Streamlit 앱은 그대로 둠 |
 | 2026-12-27 | 도구 설명과 핵심 개념 답을 내 말로 고치기 | README.md, core.py | 직접 쓴 설명을 과제 칸에 넣고, 모델이 읽는 도구 설명도 같은 뜻으로 맞춤 |
+| 2026-12-27 | 길어진 수정 이력 표를 접었다 펼 수 있게 바꾸기 | README.md, CLAUDE.md | 표를 접어 두고 제목을 누르면 펼쳐지게 함. 적힌 내용은 그대로 둠 |
+
+</details>

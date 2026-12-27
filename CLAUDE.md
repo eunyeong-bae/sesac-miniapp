@@ -253,7 +253,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 커밋 메시지는 conventional commits 영어 접두사 + 한국어 설명(예: `feat: 미세먼지 등급 추가`), 코드 주석은 한국어.
 - feature 브랜치에서 작업 → main 머지 → push (main push = 배포). 관심사가 다른 변경은 커밋을 나눈다.
 - push는 커밋 단위로 한다. GitHub Actions AI 리뷰가 마지막 커밋만 보기 때문.
-- 파일을 바꾸면 README.md "프롬프트와 수정 이력" 표에 한 줄 추가 (AGENTS.md 규칙).
+- 파일을 바꾸면 README.md "프롬프트와 수정 이력" 표에 한 줄 추가 (AGENTS.md 규칙). 표를 `<details>`로 접어 두었으므로 새 줄은 `</details>` 앞, 마지막 줄 바로 아래에 넣는다.
 - 완료 전 `uv run python test_app.py`를 실행해 출력 표의 판단이 모두 "예"인지 확인한다.
   "아니요"가 있어도 정상 종료하므로 종료 코드로 판단하지 않는다.
 - 화면 변경과 테스트 입력 3(빈 입력)은 `uv run streamlit run app.py`로 직접 확인.
