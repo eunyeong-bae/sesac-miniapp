@@ -22,7 +22,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 
 ## 새 화면(web/, api/)
 - 켜기: `cd api && uv run uvicorn main:app --reload` 다음 `cd web && npm run dev` (http://localhost:3000). 키는 맨 위 `.env`를 쓴다
-- 진행 상황: 장소 상세, 홈, 대화, 장소 사진과 소개 글까지 완료. 다음은 지도 키, Vercel 배포. 색 이름은 `gold-*`이고 계절마다 값이 바뀐다
+- 진행 상황: 장소 상세, 홈, 대화, 장소 사진과 소개 글, 지도까지 완료. 다음은 Vercel 배포. 색 이름은 `gold-*`이고 계절마다 값이 바뀐다
 - `api/`는 패키지 목록(`api/pyproject.toml`)을 따로 둔다. Vercel의 Python 한도가 500MB인데 streamlit을 넣으면 552MB다(2026-12-25 측정).
   맨 위 `pyproject.toml`과 같이 쓰는 패키지는 버전을 맞춘다
 - 판정은 `core.py`의 `place_status`가 하고 `api/places.py`는 응답 모양만 바꾼다. 화면에서 다시 판정하지 않는다
@@ -59,6 +59,13 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   장소 그림은 `placeCover`나 `PlacePhotos`로 보여 준다. 사진이 없거나 열리지 않으면 삽화가 나온다. 사진이 나오는 화면에는 `PhotoCredit`으로 출처를 적는다(촬영자 실명은 적지 않는다)
 - 장소 소개 글: `web/src/lib/place-intro.json`에 장소 코드마다 두 문장쯤 적어 둔다(121곳 중 69곳). 국문 관광정보(`detailCommon2`의 `overview`)에 있는 사실만 `~요` 말투로 직접 정리했다.
   원문을 그대로 쓰지 않는다. 길이와 말투가 제각각이고 배우 이름이나 오래된 시설 이야기가 섞여 있다. 운영 시간과 요금은 적지 않는다(바뀌면 틀린 안내가 된다). 글이 없는 장소는 `PlaceIntro`가 아무것도 보여 주지 않는다
+- 지도: 카카오맵 JavaScript API. 키는 `NEXT_PUBLIC_KAKAO_MAP_KEY`이고 `next.config.ts`가 맨 위 `.env`에서 이 키 하나만 읽는다(배포할 때는 Vercel 환경 변수).
+  브라우저에 보이는 키라서 카카오디벨로퍼스에 등록한 도메인에서만 작동한다. 지금은 `http://localhost:3000`만 등록했으므로 다른 포트에서는 401이 나고, 배포 주소를 더해야 한다.
+  웹 지도는 하루 30만 건까지 무료이고, 개발자 계정에서 카카오맵을 처음 켠 앱에만 적용된다(2026-12-27 확인)
+  - `kakao-map.tsx`의 `useKakaoMap`이 지도가 화면에 가까워졌을 때만 불러온다. 뒤에 열린 탭에서는 화면이 그려질 때까지 기다린다. 핀은 `MapPin`에 React 요소를 넣어 그려서 계절 색을 그대로 쓴다
+  - 장소 상세의 작은 지도(`place-map.tsx`)는 휴대폰에서 터치를 받지 않는다(`pointer-coarse:pointer-events-none`). 카카오맵이 터치를 가로채 페이지가 내려가지 않기 때문이고, `draggable: false`로는 막히지 않는다
+  - 홈 지도(`home-map.tsx`)는 주소의 `view=map`으로 켜고, 고른 장소는 `place=코드`로 적어 장소를 보고 돌아와도 그 자리가 나온다. 장소가 있는 분류(전체, 공원, 고궁, 박물관)에서만 쓴다
+  - 좌표는 입구가 아니라 주변의 가운데 값이라 상세 지도에 "대략적인 위치"라고 적는다
 - 행사 포스터는 서울시 서버의 주소를 그대로 쓴다(`unoptimized`). 그림이 없으면 삽화로 바꾼다
 - 확인: `cd api && uv run pytest`, `cd web && npm run lint && npm run build`
 
