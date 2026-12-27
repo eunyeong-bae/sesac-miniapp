@@ -97,6 +97,14 @@ def guide_sources(evidence):
     ]
 
 
+def distance_source(tools):
+    names = [tools[0]["조건"].removesuffix("에서 직선거리"), *(row["이름"] for row in tools[0]["결과"])]
+    return Source(
+        kind="live", label="장소 위치", publisher=PUBLISHER, title="장소 좌표",
+        text=f"{', '.join(short_name(name) for name in names)}의 좌표로 직선거리를 계산했어요.", url=LIVE_URL,
+    )
+
+
 def event_source(reply):
     return Source(
         kind="event", label="서울시 문화행사", publisher=PUBLISHER, title="서울시 문화행사 정보",
@@ -161,6 +169,8 @@ def build_reply(reply, by_name):
         answer.sources = [access_source(reply["place_name"], topics)]
     elif kind == "guide":
         answer.sources = guide_sources(reply["evidence"])
+    elif kind == "distance":
+        answer.sources = [distance_source(reply["tools"])]
     elif kind == "compare":
         answer.ranking, answer.ranked_by = build_ranking(reply, by_name)
         answer.sources = [live_source(summary) for summary in reply["summaries"]]
@@ -204,6 +214,9 @@ def build_follow_ups(replies, asked):
         elif kind == "compare" and reply["summaries"]:
             names = [item["장소명"] for item in reply["rank_info"] or reply["summaries"]]
             ideas += [f"{short_name(names[0])}에 어떻게 가?", f"{short_name(names[0])} 근처에서 하는 전시 알려줘"]
+        elif kind == "distance":
+            name = short_name(reply["tools"][0]["결과"][0]["이름"])
+            ideas += [f"{name} 지금 가도 괜찮아?", f"{name}에 어떻게 가?"]
         elif kind == "events":
             ideas += ["무료인 것만 보여 줘", "이번 주말에 하는 건?", "2주 안에 열리는 축제 알려줘"]
         elif kind == "guide":

@@ -58,6 +58,18 @@ def test_tool_result_is_shown_with_answer(answer):
     assert "calculate_parking_fee" not in body.model_dump_json() and "23번" not in body.model_dump_json()
 
 
+def test_distance_reply(answer):
+    record = {
+        "도구": "measure_distance", "제목": "장소 사이 거리", "조건": "경복궁에서 직선거리", "참고": "참고",
+        "결과": [{"이름": "덕수궁", "값": "약 1.2km", "풀이": "걸어갈 만한 거리"}],
+    }
+    body, _ = answer({"text": "걸어갈 만해요.", "kind": "distance", "tools": [record]})
+    shown = body.replies[0]
+    assert (shown.tools[0].rows[0].name, shown.tools[0].rows[0].value) == ("덕수궁", "약 1.2km")
+    assert "경복궁, 덕수궁" in shown.sources[0].text and "덕수궁 지금 가도 괜찮아?" in body.follow_ups
+    assert "measure_distance" not in body.model_dump_json()
+
+
 def test_failed_reply_does_not_leak_details(answer):
     body, _ = answer({"text": "", "error": KeyError("비밀 주소")}, {"text": "", "error": CORE.SeoulAPIError("서울시 안내")})
     assert [reply.is_error for reply in body.replies] == [True, True]

@@ -548,6 +548,8 @@ def check_total(answer, question, records):
     if records[-1]["도구"] != "calculate_palace_fee":
         return answer
     total = records[-1]["결과"][-1]["값"]
+    if "무료" in answer and any("알 수 없음" in row["풀이"] for row in records[-1]["결과"]):
+        return f"모두 {total}이에요. {records[-1]['참고']}"  # 요금을 모르는 어린아이를 무료라고 답하기도 합니다
     return answer if total in answer else f"모두 {total}이에요. {answer}".strip()
 
 

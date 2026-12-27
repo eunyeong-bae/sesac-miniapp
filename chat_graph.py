@@ -115,6 +115,7 @@ class ChatState(TypedDict, total=False):
     event_task: dict  # 찾을 행사의 조건
     guide_reply: dict
     event_reply: dict
+    distance_reply: dict
     live_reply: dict
     citydata: dict
     replies: list  # 화면에 차례로 보여 줄 답
@@ -178,12 +179,18 @@ def resolve(state):
             text = f"'{name}'에 해당하는 장소가 {len(matches)}곳이에요. 어디를 볼까요?"
             return {**update, "live_reply": reply(text, options=matches, query=name, task=next_task)}
         # "덕수궁"처럼 말한 이름을 함께 넘겨, 묶인 장소에서도 그 궁의 관람 시간으로 판단하게 합니다.
-        same = next((place for place in selected if place["code"] == matches[0]["code"]), None)
-        if same:
+        found = {**matches[0], "asked": name}
+        same = next((place for place in selected if place["code"] == found["code"]), None)
+        if same and task["action"] == "distance" and core.distance_spot(same) != core.distance_spot(found):
+            selected.append(found)  # "창덕궁에서 종묘 멀어?"처럼 묶인 장소 안에서도 따로 잴 수 있습니다
+        elif same:
             same["asked"] += f" {name}"
         else:
-            selected.append({**matches[0], "asked": name})
+            selected.append(found)
 
+    if task["action"] == "distance" and len(selected) < 2:
+        text = f"말씀하신 곳은 모두 '{selected[0]['name']}' 안에 있어 사이 거리를 잴 수 없어요."
+        return {**update, "live_reply": reply(text)}
     if task["action"] == "access" and len(selected) > 1:
         # 주차와 따릉이는 순위 기준이 없어 한 곳씩 안내하고, 도로와 지하철은 비교로 넘깁니다.
         compares_traffic = not task["topics"] or {"도로", "지하철"} & set(task["topics"])
@@ -202,7 +209,11 @@ def next_steps(state):
     if state.get("guide_query"):
         steps.append("guide")
     if state.get("selected"):
-        steps.append("live")
+        is_distance = state["route"]["action"] == "distance"
+        if is_distance:
+            steps.append("distance")
+        if not is_distance or state["route"].get("condition"):
+            steps.append("live")
     if state.get("event_task"):
         steps.append("events")
     return steps or ["finish"]
@@ -230,7 +241,11 @@ def answer_guide(state):
         note = GUIDE_ONLY_NOTE if state.get("selected") or state.get("live_reply") else ""
         if state.get("event_task"):
             note += GUIDE_EVENT_NOTE
-        result = guide_graph.invoke({"query": state["guide_query"], "user_text": state["question"], "note": note})
+        question = state["question"]
+        if state.get("selected") and state["route"]["action"] == "distance":
+            # 거리를 묻는 문장의 궁까지 입장료에 더하지 않게 뺍니다.
+            question = " ".join(part for part in re.split(r"(?<=[?!.])\s+", question) if not core.DISTANCE_PATTERN.search(part)) or question
+        result = guide_graph.invoke({"query": state["guide_query"], "user_text": question, "note": note})
     except FEATURE_ERRORS as error:
         return {"guide_reply": error_reply(error)}
     if result["answer"]:
@@ -255,6 +270,8 @@ def fetch_live(state):
             return {"live_reply": reply(answer, kind="access", place_name=place["name"], access=access, tools=tools)}
         if len(selected) == 1:
             return {"citydata": core.get_citydata(place["code"])}
+        # 거리는 묶인 장소를 따로 재지만, 혼잡도는 한 번만 조회합니다.
+        selected = list({item["code"]: item for item in selected}.values())
         comparison, rank_info, summaries = core.feature_2(selected, task["condition"])
     except FEATURE_ERRORS as error:
         return {"live_reply": error_reply(error)}
@@ -271,6 +288,14 @@ def fetch_live(state):
         summaries=summaries,
         failures=[item["name"] for item in selected if item["name"] not in loaded],
     )}
+
+
+def answer_distance(state):
+    try:
+        answer, tools = core.feature_distance(state["selected"], state["question"])
+    except FEATURE_ERRORS as error:
+        return {"distance_reply": error_reply(error)}
+    return {"distance_reply": reply(answer, kind="distance", tools=tools)}
 
 
 def answer_events(state):
@@ -292,7 +317,7 @@ def answer_events(state):
 
 
 def finish(state):
-    """이용 안내 답을 먼저, 실시간 답을 그다음에, 행사를 마지막에 놓습니다."""
+    """이용 안내 답을 먼저, 거리와 실시간 답을 그다음에, 행사를 마지막에 놓습니다."""
     guide_reply, live_reply = state.get("guide_reply"), state.get("live_reply")
     if state.get("citydata"):
         place = state["selected"][0]
@@ -304,7 +329,7 @@ def finish(state):
             live_reply = reply(answer, kind="check", place_name=place["name"], summaries=[summary], forecasts=forecasts)
         except FEATURE_ERRORS as error:
             live_reply = error_reply(error)
-    return {"replies": [item for item in (guide_reply, live_reply, state.get("event_reply")) if item]}
+    return {"replies": [item for item in (guide_reply, state.get("distance_reply"), live_reply, state.get("event_reply")) if item]}
 
 
 def build_chat_graph():
@@ -313,13 +338,15 @@ def build_chat_graph():
     graph.add_node("resolve", resolve)
     graph.add_node("guide", answer_guide)
     graph.add_node("live", fetch_live)
+    graph.add_node("distance", answer_distance)
     graph.add_node("events", answer_events)
     graph.add_node("finish", finish)
     graph.add_edge(START, "route")
     graph.add_edge("route", "resolve")
-    graph.add_conditional_edges("resolve", next_steps, ["guide", "live", "events", "finish"])
-    # guide, live, events는 같은 단계에서 끝나므로 finish는 모두 끝난 뒤 한 번만 실행됩니다.
+    graph.add_conditional_edges("resolve", next_steps, ["guide", "distance", "live", "events", "finish"])
+    # guide, distance, live, events는 같은 단계에서 끝나므로 finish는 모두 끝난 뒤 한 번만 실행됩니다.
     graph.add_edge("guide", "finish")
+    graph.add_edge("distance", "finish")
     graph.add_edge("live", "finish")
     graph.add_edge("events", "finish")
     graph.add_edge("finish", END)

@@ -152,7 +152,7 @@ class ChatMessage(Schema):
 
 class PickTask(Schema):
     """이름에 맞는 장소가 여럿일 때, 고른 뒤 이어서 할 일입니다. 화면은 그대로 돌려보냅니다."""
-    action: Literal["check", "access", "compare"]
+    action: Literal["check", "access", "compare", "distance"]
     places: list[ShortText] = Field(max_length=10)
     condition: ShortText = ""
     topics: list[Literal["도로", "지하철", "주차", "따릉이"]] = []

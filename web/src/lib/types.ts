@@ -104,7 +104,7 @@ export type AccessTopic = "도로" | "지하철" | "주차" | "따릉이";
 
 /** 장소를 고른 뒤 이어서 할 일입니다. chosen에 고른 장소만 더해 그대로 돌려보냅니다. */
 export type PickTask = {
-  action: "check" | "access" | "compare";
+  action: "check" | "access" | "compare" | "distance";
   places: string[];
   condition: string;
   topics: AccessTopic[];

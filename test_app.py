@@ -532,6 +532,10 @@ CHAT_CASES = [
     },
     {"name": "혼잡도와 행사를 함께 묻는 질문", "text": "지금 DDP 사람 많아? 전시도 알려줘", "action": "check", "places": ["DDP"], "events": {"place": "DDP"}},
     {"name": "서울 밖 행사 질문", "text": "내일 부산 축제 알려줘", "action": "out_of_scope"},
+    {"name": "거리 질문", "text": "경복궁에서 북촌 멀어?", "action": "distance", "places": ["경복궁", "북촌"]},
+    {"name": "세 곳의 거리", "text": "서울숲이랑 경복궁 중에 DDP에서 어디가 더 가까워?", "action": "distance", "places": ["서울숲", "경복궁", "DDP"]},
+    {"name": "고궁의 남은 시간", "text": "경복궁 지금 가면 얼마나 볼 수 있어?", "action": "guide"},
+    {"name": "여러 사람의 입장료", "text": "어른 2명, 7살 아이 1명이면 경복궁 얼마야?", "action": "guide"},
 ]
 
 
@@ -564,19 +568,34 @@ TOOL_CASES = [
     {"text": "차 한 시간 반 세워 두면 만 원 넘어?", "topics": ["주차"], "total": "6,480원"},
     {"text": "DDP 주차비 얼마야?", "topics": ["주차"]},
     {"text": "DDP 지하철로 어떻게 가?", "topics": ["지하철"]},
+    {"text": "경복궁 지금 가면 얼마나 볼 수 있어?", "values": ["1시간 43분", "2시간 43분"], "total": "2시간 43분"},
+    {"text": "경복궁 3시 반에 가면 얼마나 볼 수 있어?", "values": ["30분", "1시간 30분"], "total": "1시간 30분"},
+    {"text": "어른 2명, 7살 아이 1명이면 경복궁 얼마야?", "total": "6,000원"},
+    {"text": "외국인 친구 20살이랑 나 30살 경복궁 입장료 얼마야?", "total": "6,000원"},
+    {"text": "어른 2명이랑 10살 아이 창덕궁 후원까지 보면 얼마야?", "values": ["6,000원", "12,500원", "18,500원"], "total": "18,500원"},
+    {"text": "경복궁이랑 창덕궁 가까워?", "spots": ["경복궁", "창덕궁"], "values": ["약 1.2km"], "total": "1.2km"},
+    {"text": "서울숲이랑 경복궁 중에 DDP에서 어디가 더 가까워?", "spots": ["서울숲", "경복궁", "DDP"], "values": ["약 3.0km", "약 4.0km"], "total": "3.0km"},
 ]
+TOOL_NOW = datetime(2026, 12, 27, 14, 17)  # 남은 시간은 지금 시각에 따라 달라져 정해 두고 확인합니다
 
 
 def run_tool_case(case):
-    """모델이 필요할 때만 주차 요금 도구를 부르고, 돌려받은 금액을 답에 쓰는지 코드로 판정합니다."""
+    """모델이 필요할 때만 도구를 부르고, 돌려받은 값을 답에 쓰는지 코드로 판정합니다."""
     try:
-        with patch.object(core, "get_citydata", lambda code: TOOL_CITYDATA):
-            answer, _, records = core.feature_access("POI", "DDP(동대문디자인플라자)", case["topics"], case["text"])
+        if "topics" in case:
+            with patch.object(core, "get_citydata", lambda code: TOOL_CITYDATA):
+                answer, _, records = core.feature_access("POI", "DDP(동대문디자인플라자)", case["topics"], case["text"])
+        elif "spots" in case:
+            places = core.load_places()
+            selected = [{**core.find_places(name, places)[0], "asked": name} for name in case["spots"]]
+            answer, records = core.feature_distance(selected, case["text"])
+        else:
+            answer, _, records = rag.tool_answer(case["text"], TOOL_NOW)
     except Exception as exception:
         return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
     totals = [row["값"] for record in records for row in record["결과"]]
     total = case.get("total")
-    matched = totals == ([total] if total else []) and (total or "") in answer
+    matched = totals == case.get("values", [total] if total else []) and (total or "") in answer
     return "예" if matched else "아니요", f"도구 결과: {totals or '부르지 않음'}, 답: {answer}"
 
 
@@ -747,6 +766,44 @@ def test_palace_fee_tool():
     now = datetime(2026, 12, 27, 14)
     for question in ("경복궁 입장료 얼마야?", "한복 입은 어른 2명 경복궁 얼마야?", "어른 2명 서울숲 얼마야?", "어른 2명 경복궁 가도 돼?"):
         assert rag.guide_tools(question, now) == ([], []), question
+
+
+def test_distance_tool():
+    """장소 사이의 직선거리와, 거리를 묻는 말을 알아보는지 확인합니다."""
+    places = core.load_places()
+
+    def spots(*names):
+        return [core.distance_spot({**core.find_places(name, places)[0], "asked": name}) for name in names]
+
+    def measure(start, *ends):
+        result = core.make_distance_tool(spots(start, *ends)).invoke({"start": start, "destinations": list(ends)})
+        return [(row["이름"], float(row["값"].strip("약 km"))) for row in result["결과"]]
+
+    # 지도에서 잰 값과 200m 안에서 맞아야 합니다. 묶인 장소의 가운데 좌표를 쓰면 여기서 걸립니다.
+    for start, end, expected in (("경복궁", "덕수궁", 1.2), ("경복궁", "창덕궁", 1.2), ("창덕궁", "종묘", 0.9), ("경복궁", "남산타워", 2.9)):
+        assert abs(measure(start, end)[0][1] - expected) <= 0.2, (start, end, measure(start, end))
+    assert [name for name, _ in measure("DDP", "서울숲", "경복궁")] == ["경복궁", "서울숲공원"]  # 가까운 곳부터
+    assert len(measure("경복궁", "덕수궁", "덕수궁")) == 1
+    tool = core.make_distance_tool(spots("경복궁", "북촌"))
+    for start, ends in (("경복궁", ["경복궁"]), ("경복궁", []), ("경복궁", ["부산"]), ("부산", ["북촌"])):
+        assert "오류" in tool.invoke({"start": start, "destinations": ends}), (start, ends)
+    assert spots("덕수궁길")[0]["name"] == "덕수궁길·정동길" and spots("광화문·덕수궁")[0]["name"] == "광화문·덕수궁"
+
+    for question in ("경복궁에서 북촌 멀어?", "거기까지 걸어갈 수 있어?", "경복궁에서 덕수궁까지 얼마나 걸려?", "DDP에서 어디가 더 가까워?", "경복궁이랑 서울숲 사이 거리 알려줘"):
+        assert core.DISTANCE_PATTERN.search(question) and not core.TIME_LEFT_PATTERN.search(question), question
+    for question in ("경복궁 미세먼지 어때?", "오늘 먼지 많아?", "홍대 거리 공연 있어?", "먹거리 볼거리 많은 곳", "경복궁에서 가까운 지하철역", "마감까지 얼마나 남았어?"):
+        assert not core.DISTANCE_PATTERN.search(question), question
+
+    def call(name, places):
+        return {"name": name, "args": {"places": places}}
+
+    both = ["경복궁", "북촌"]
+    route = core._distance_route([call("CheckDistance", both)], {"action": "reply"}, "경복궁에서 북촌 멀어?")
+    assert route == {"action": "distance", "places": both, "condition": ""}
+    compared = {"action": "compare", "places": both, "condition": "덜 붐비는 곳"}
+    assert core._distance_route([], compared, "경복궁에서 북촌 멀어? 사람 많아?")["condition"] == "덜 붐비는 곳"
+    assert core._distance_route([], compared, "경복궁이랑 북촌 가까워?")["condition"] == ""
+    assert core._distance_route([call("CheckDistance", ["북촌"])], {"action": "reply"}, "북촌 멀어?")["text"] == core.CHAT_ASK_START_MESSAGE
 
 
 def test_temperature_match():
@@ -963,6 +1020,18 @@ def test_chat_graph():
         assert [item["kind"] for item in run(check)] == ["check"] and calls == [("판단", "")]
         assert [item["kind"] for item in run({"action": "guide", "query": "운영 시간", "live": None})] == ["guide"] and not calls
 
+        # 거리를 물으면 거리만 답하고, 혼잡도도 물었을 때만(condition) 비교를 함께 실행합니다.
+        distance = {"action": "distance", "places": ["경복궁", "홍대입구역"], "condition": ""}
+        with (
+            patch.object(core, "feature_distance", lambda selected, question: ("가까워요.", [])),
+            patch.object(core, "feature_2", lambda selected, condition: calls.append(condition) or (None, [], [])),
+        ):
+            assert [item["kind"] for item in run(distance)] == ["distance"] and not calls
+            assert run({**distance, "condition": "덜 붐비는 곳"})[0]["kind"] == "distance" and calls == ["덜 붐비는 곳"]
+            assert "안에 있어" in run({**distance, "places": ["경복궁", "경복궁"]})[0]["text"]
+            waiting = run({**distance, "places": ["경복궁", "홍대"]})
+            assert len(waiting[0]["options"]) == 2 and waiting[0]["task"]["route"]["action"] == "distance"
+
         # 이름이 여러 곳에 맞으면 이용 안내는 답하고, 고른 뒤에는 실시간 조회만 이어서 합니다.
         picking = run({"action": "guide", "query": "입장료", "live": {**check, "places": ["홍대"]}})
         assert picking[0]["kind"] == "guide" and len(picking[1]["options"]) == 2 and picking[1]["task"]["route"]["action"] == "check"
@@ -1047,6 +1116,7 @@ def main():
     test_parking_fee_tool()
     test_time_left_tool()
     test_palace_fee_tool()
+    test_distance_tool()
     test_temperature_match()
     test_asked_guide_query()
     test_focus_on_question()

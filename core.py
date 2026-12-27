@@ -1,6 +1,7 @@
 """서울 나들이 앱의 데이터 처리와 Solar 호출 기능입니다."""
 import csv
 import json
+import math
 import os
 import re
 from datetime import datetime, time, timedelta
@@ -108,6 +109,13 @@ CHAT_EVENT_NOTE = """
 - 전시, 공연, 축제, 행사, 체험을 묻거나 앞에서 찾은 행사의 조건을 바꿔 다시 물으면 SearchGuide 대신 FindEvents를 씁니다. 내일이나 주말의 행사도 찾을 수 있습니다.
 - 행사와 함께 지금의 혼잡도, 날씨, 교통도 물었을 때만 다른 도구를 같이 고릅니다."""
 
+# 거리를 물었을 때만 도구와 함께 덧붙입니다.
+CHAT_DISTANCE_NOTE = """
+
+[거리 질문]
+- 장소 사이가 먼지, 가까운지, 걸어갈 수 있는지, 얼마나 걸리는지 물으면 ComparePlaces나 CheckAccess 대신 CheckDistance를 씁니다.
+- 거리와 함께 혼잡도나 날씨도 물었을 때만 다른 도구를 같이 고릅니다."""
+
 # 이용 안내와 실시간 상황을 함께 물었을 때만 질문 뒤에 붙입니다.
 GUIDE_ANSWER_NOTE = """
 
@@ -122,6 +130,12 @@ CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은
 FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 데이터는 오늘 것만 안내합니다
 LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
 PARKING_TIME_PATTERN = re.compile(r"(?:\d+|한|두|세|네|다섯|여섯)\s*시간(?:\s*반|\s*\d+\s*분)?|\d+\s*분")
+# 장소 사이의 거리를 묻는 말입니다. "먹거리", "홍대 거리", "가까운 지하철역"은 거리 질문이 아닙니다.
+DISTANCE_PATTERN = re.compile(
+    r"멀어|멀까|멀지|먼가|얼마나\s*먼|가까워|가까울|가깝|"
+    r"(?:까지|사이|직선)\s*(?:의\s*)?거리|거리(?:가|는)?\s*(?:얼마|몇|알려)|"
+    r"걸어(?:서)?\s*(?:갈|가도|가면|몇|얼마)|도보로|까지\s*(?:걸어서?\s*)?(?:얼마나|몇\s*(?:분|시간))\s*(?:이나\s*|정도\s*)?걸"
+)
 ACCESS_WORD_PATTERN = re.compile(r"어떻게\s*가|지하철|막혀|막히|교통")
 # 이용 안내를 묻는 말입니다. 실시간 질문과 섞이면 모델이 문서 검색을 빠뜨리기도 해서 코드로 한 번 더 봅니다.
 GUIDE_WORD_PATTERN = re.compile(r"입장료|후원(?=.*(?:얼마|요금|무료))|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
@@ -156,6 +170,29 @@ OPENING_HOURS_PATTERN = re.compile(r"\d{1,2}:\d{2}|\d{1,2}시|쉬는\s*(?:날|�
 TODAY_PATTERN = re.compile(r"오늘|지금")
 LIVE_WORD_PATTERN = re.compile(r"날씨|비\s*(?:와|오|안)|붐|사람\s*많|혼잡|미세먼지")
 CHAT_ASK_PLACE_MESSAGE = "어느 장소가 궁금하신가요? 장소 이름을 알려 주시면 지금 상황과 가는 방법을 확인해 드릴게요."
+CHAT_ASK_START_MESSAGE = "어디에서 어디까지인지 장소 두 곳을 함께 알려 주시면 직선거리를 계산해 드릴게요. 예: 경복궁에서 북촌 멀어?"
+
+DISTANCE_SYSTEM_PROMPT = """[역할]
+당신은 서울 나들이 장소 사이의 거리를 알려 주는 도우미입니다.
+
+[할 일]
+- measure_distance 도구로 거리를 재고, 도구가 돌려준 값과 풀이만 근거로 답합니다. 직접 계산하지 않습니다.
+- 묻는 것(먼지, 가까운지, 걸어갈 수 있는지, 어디가 더 가까운지)에 먼저 답하고 거리를 말합니다.
+- 직선거리라서 실제로 걷는 길은 더 길다고 알려 줍니다.
+- 걸리는 시간은 알 수 없으므로 몇 분인지 말하지 않습니다. 시간을 물으면 알 수 없다고 말합니다.
+- 질문에 없는 내용(날씨, 혼잡도, 교통편, 추천)은 말하지 않습니다.
+
+[출력 형식]
+- 제목과 목록 없이 친근한 한국어 한두 문장으로 씁니다."""
+# 직선거리만 보고 나눈 기준입니다. 실제 길은 1.3배쯤 길어서 1.5km면 걸어서 2km 안팎입니다.
+# 묶인 장소의 좌표는 두 곳의 가운데라 700m까지 어긋납니다. 이름을 말하면 입구 좌표를 씁니다(한국관광공사 국문 관광정보, 2026-12-27 확인).
+SPOTS = {
+    "경복궁": (37.57603, 126.97672), "광화문": (37.57601, 126.97678), "덕수궁": (37.56505, 126.97657),
+    "창덕궁": (37.57765, 126.99023), "종묘": (37.57098, 126.99513), "남산타워": (37.55105, 126.98788),
+}
+WALK_LEVELS = ((1.5, "걸어갈 만한 거리"), (3, "걷기에는 조금 먼 거리"), (float("inf"), "걸어가기에는 먼 거리"))
+DISTANCE_NOTE = "입구나 가운데쯤을 이은 직선거리라 수백 m쯤 차이 날 수 있고, 실제로 걷는 길은 더 길어요."
+MINUTES_PATTERN = re.compile(r"\d+\s*(?:분|시간)")
 
 # 고궁의 쉬는 날과 입장 마감입니다. data/guide_palace.txt를 고치면 여기도 고칩니다.
 WEEKDAYS = "월화수목금토일"
@@ -181,7 +218,7 @@ GUIDED_WEEKDAYS = {"종묘": "월목금"}  # 정해진 시간에 해설사와 �
 # "덕수궁 지금 가면 몇 시간 볼 수 있어?"처럼 남은 시간을 묻는 말입니다.
 TIME_LEFT_PATTERN = re.compile(
     r"얼마나\s*(?:더\s*)?(?:남|볼\s*수|있을\s*수|구경|둘러)|몇\s*(?:시간|분)\s*(?:이나|정도|동안|쯤)?\s*(?:더\s*)?(?:남|볼|있을|구경|둘러)|"
-    r"오래\s*(?:볼|있을|구경|둘러)|남은\s*시간|시간\s*(?:이\s*)?(?:얼마나\s*|많이\s*)?남|까지\s*(?:얼마나|몇\s*(?:시간|분))"
+    r"오래\s*(?:볼|있을|구경|둘러)|남은\s*시간|시간\s*(?:이\s*)?(?:얼마나\s*|많이\s*)?남|까지\s*(?:얼마나|몇\s*(?:시간|분))(?!\s*(?:이나\s*|정도\s*)?(?:걸|멀))"
 )
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 # 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
@@ -256,6 +293,12 @@ class ComparePlaces(BaseModel):
 
     places: list[str] = Field(description="비교할 장소 이름 목록입니다. 사용자가 말한 이름을 그대로 씁니다.")
     condition: str = Field(default="", description="사용자가 말한 나들이 조건입니다. 예: 덜 붐비는 곳, 가기 편한 곳, 차로 가기 좋은 곳. 없으면 비웁니다.")
+
+
+class CheckDistance(BaseModel):
+    """서울 장소와 장소 사이가 얼마나 먼지, 걸어갈 만한지 확인합니다. "경복궁에서 북촌 멀어?", "DDP에서 어디가 더 가까워?" 같은 질문에 씁니다."""
+
+    places: list[str] = Field(description="사용자가 말한 장소 이름을 출발지까지 모두 씁니다. '거기'나 '여기'처럼 앞 대화의 장소를 가리키면 그 이름을 채웁니다.")
 
 
 class OutOfScope(BaseModel):
@@ -739,7 +782,7 @@ def make_parking_fee_tool(lots):
     return calculate_parking_fee
 
 
-TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산", "palace_time_left": "남은 관람 시간", "calculate_palace_fee": "고궁 요금 계산"}  # 화면에 도구 이름과 함께 보여 줍니다
+TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산", "palace_time_left": "남은 관람 시간", "calculate_palace_fee": "고궁 요금 계산", "measure_distance": "장소 사이 거리"}  # 화면에 도구 이름과 함께 보여 줍니다
 
 
 def add_tool_record(records, name, result):
@@ -862,6 +905,83 @@ def summarize_access(place_name, citydata):
         "주차": _summarize_parking(records("PRK_STTS")),
         "따릉이": _summarize_bikes(records("SBIKE_STTS")),
     }
+
+
+def distance_km(start, end):
+    """두 장소 좌표 사이의 직선거리(km)입니다."""
+    lat1, lng1, lat2, lng2 = (math.radians(value) for value in (start["lat"], start["lng"], end["lat"], end["lng"]))
+    half = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(half))
+
+
+def distance_spot(place):
+    """거리를 잴 지점입니다. "덕수궁"처럼 묶인 장소의 한 곳을 말했으면 그곳의 이름과 좌표를 씁니다."""
+    asked = "남산타워" if "타워" in place["asked"] and place["name"] == "남산공원" else place["asked"]
+    named = [name for name in SPOTS if name in asked]
+    if len(named) != 1 or "길" in asked:  # "덕수궁길"은 덕수궁이 아닙니다
+        return {key: place[key] for key in ("name", "lat", "lng")}
+    lat, lng = SPOTS[named[0]]
+    return {"name": named[0], "lat": lat, "lng": lng}
+
+
+def make_distance_tool(spots):
+    """질문에 나온 장소 사이의 거리를 재는 도구를 만듭니다. 모델은 출발지와 도착지만 고릅니다."""
+
+    def find(name):
+        matches = find_places(name, spots) or [spot for spot in spots if spot["name"] in name]
+        return matches[0] if matches else None
+
+    @tool
+    def measure_distance(start: str, destinations: list[str]) -> dict:
+        """한 장소에서 다른 장소들까지의 직선거리를 잽니다. "경복궁에서 북촌 멀어?", "DDP에서 어디가 더 가까워?" 같은 질문에 씁니다.
+
+        start는 출발하는 장소 이름 하나입니다. 출발지가 분명하지 않으면 먼저 말한 장소를 씁니다.
+        destinations는 거리를 알고 싶은 장소 이름 목록입니다. 여러 곳이면 한 번에 모두 넣습니다. start는 넣지 않습니다.
+        """
+        origin, ends = find(start), []
+        for name in destinations:
+            if (spot := find(name)) not in ends:
+                ends.append(spot)
+        if origin is None or not ends or None in ends or origin in ends:
+            return {"오류": f"start와 destinations에는 이 이름을 겹치지 않게 씁니다: {', '.join(spot['name'] for spot in spots)}"}
+        rows = []
+        for spot in sorted(ends, key=lambda spot: distance_km(origin, spot)):
+            km = distance_km(origin, spot)
+            level = next(text for limit, text in WALK_LEVELS if km <= limit)
+            rows.append({"이름": spot["name"], "값": f"약 {max(km, 0.1):.1f}km", "풀이": level})
+        return {"조건": f"{origin['name']}에서 직선거리", "결과": rows, "참고": DISTANCE_NOTE}
+
+    return measure_distance
+
+
+def feature_distance(places, question):
+    """장소 사이의 거리를 도구로 재서 (답변, 도구 기록)을 돌려줍니다."""
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=0,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    spots = [distance_spot(place) for place in places]
+    names = ", ".join(spot["name"] for spot in spots)
+    # 혼잡도까지 함께 물으면 거리를 묻는 문장만 넘깁니다. 나머지는 비교 답이 맡습니다.
+    question = " ".join(part for part in re.split(r"(?<=[?!.])\s+", question) if DISTANCE_PATTERN.search(part)) or question
+    measure = make_distance_tool(spots)
+    answer, records = answer_with_tools(model, [
+        SystemMessage(content=DISTANCE_SYSTEM_PROMPT),
+        HumanMessage(content=f"장소: {names}\n\n질문: {question}"),
+    ], [measure])
+    if not records:  # 도구를 부르지 않고 쓴 답에는 근거가 없어, 먼저 말한 장소를 기준으로 코드가 잽니다
+        result = measure.invoke({"start": spots[0]["name"], "destinations": [spot["name"] for spot in spots[1:]]})
+        add_tool_record(records, measure.name, result)
+        answer = ""
+    # 직선거리로는 걸리는 시간을 알 수 없어, 지어낸 "15분"이 든 문장은 뺍니다.
+    answer = " ".join(part for part in re.split(r"(?<=[.!?])\s+", answer.strip()) if not MINUTES_PATTERN.search(part))
+    if not any(row["값"].removeprefix("약 ") in answer for record in records for row in record["결과"]):
+        first = records[0]
+        facts = ", ".join(f"{row['이름']}까지 {row['값']}({row['풀이']})" for row in first["결과"])
+        answer = f"{first['조건']}로 {facts}예요. 실제로 걷는 길은 더 길어요."
+    return answer, records
 
 
 def feature_access(place_code, place_name, topics=(), question=""):
@@ -1030,6 +1150,9 @@ def feature_2(candidates, condition):
     return result, rank_info, summaries
 
 
+PLACE_ALIASES = {"남산타워": "남산공원", "남산서울타워": "남산공원", "서울타워": "남산공원", "n서울타워": "남산공원"}  # 목록에 없지만 그 안에 있는 곳
+
+
 def _normalize_place(name):
     return re.sub(r"[^0-9a-z가-힣]", "", name.lower())
 
@@ -1039,6 +1162,7 @@ def find_places(query, places):
     target = _normalize_place(query)
     if not target:
         return []
+    target = PLACE_ALIASES.get(target, target)
 
     exact = [place for place in places if _normalize_place(place["name"]) == target]
     if exact:
@@ -1141,6 +1265,11 @@ def route_question(history, known_summaries=()):
     system = CHAT_SYSTEM_PROMPT + (CHAT_EVENT_NOTE if can_find_events else "")
     if known_summaries:
         system += f"\n\n[이미 조회한 데이터]\n{list(known_summaries)}"
+    # 바로 앞에서 "어디에서 어디까지인지" 되물었으면 장소 이름만 답해도 거리 질문입니다.
+    asked_start = len(history) > 1 and history[-2]["text"] == CHAT_ASK_START_MESSAGE
+    asks_distance = asked_start or (DISTANCE_PATTERN.search(question) and not LIVE_ACCESS_PATTERN.search(question))
+    if asks_distance:
+        system += CHAT_DISTANCE_NOTE
     messages = [SystemMessage(content=system)]
     for message in history[-CHAT_HISTORY_LIMIT:]:
         message_class = HumanMessage if message["role"] == "user" else AIMessage
@@ -1157,6 +1286,8 @@ def route_question(history, known_summaries=()):
     # 주차와 따릉이는 실시간 데이터에 있는데 "주차비"를 이용 요금으로 보고 문서를 찾기도 해서 도구에서 뺍니다.
     if LIVE_ACCESS_PATTERN.search(question) and not GUIDE_WORD_PATTERN.search(question):
         tools.remove(SearchGuide)
+    if asks_distance:
+        tools.append(CheckDistance)
     if can_find_events:
         tools.append(FindEvents)
         if asks_event and SearchGuide in tools and not GUIDE_WORD_PATTERN.search(question):
@@ -1164,6 +1295,8 @@ def route_question(history, known_summaries=()):
     response = model.bind_tools(tools, tool_choice="required").invoke(messages)
 
     live = _live_route(response.tool_calls, question)
+    if asks_distance:
+        live = _distance_route(response.tool_calls, live, question)
     event_calls = [FindEvents(**call["args"]) for call in response.tool_calls if call["name"] == "FindEvents"]
     is_outside = live["action"] == "out_of_scope" and not event_calls  # "부산 축제"처럼 서울 밖을 물은 경우입니다
     if (asks_event or event_calls) and not is_outside:
@@ -1223,10 +1356,10 @@ def _guide_or_live(tool_calls, live, question, history, known_summaries):
     """이용 안내를 찾을지, 실시간 데이터를 조회할지 정합니다."""
     guide_queries = [SearchGuide(**call["args"]).query.strip() for call in tool_calls if call["name"] == "SearchGuide"]
     guide_query = " ".join(dict.fromkeys(query for query in guide_queries if query))
-    has_place = live["action"] in ("check", "access", "compare")
+    has_place = live["action"] in ("check", "access", "compare", "distance")
     if query := time_left_query(history, guide_query, live):
         # 남은 시간만 물었으면 "지금 가기 좋아요" 같은 실시간 답은 붙이지 않습니다.
-        asks_live = any(pattern.search(question) for pattern in (VISIT_PATTERN, CROWD_PATTERN, WEATHER_PATTERN, LIVE_ACCESS_PATTERN))
+        asks_live = any(pattern.search(question) for pattern in (VISIT_PATTERN, CROWD_PATTERN, WEATHER_PATTERN, LIVE_ACCESS_PATTERN, DISTANCE_PATTERN))
         return {"action": "guide", "query": query, "live": live if has_place and asks_live else None}
     if guide_query:
         # 실시간 쪽에서 답할 수 있을 때만 문서 검색을 통째로 뺍니다. 그렇지 않으면 답할 것이 없어집니다.
@@ -1249,6 +1382,21 @@ def _guide_or_live(tool_calls, live, question, history, known_summaries):
     if known_summaries and any(advice):
         return {"action": "reply", "text": advice[0]}
     return live
+
+
+def _distance_route(tool_calls, live, question):
+    """거리를 물었으면 잴 장소를 모읍니다. 모델이 CheckDistance 대신 비교를 골라도 거리로 답합니다."""
+    calls = [CheckDistance(**call["args"]) for call in tool_calls if call["name"] == "CheckDistance"]
+    names = [name.strip() for call in calls for name in call.places if name.strip()]
+    if live["action"] in ("compare", "access"):
+        names += [name for name in live["places"] if name not in names]
+    names = list(dict.fromkeys(names))
+    if len(names) < 2:
+        # "여의도한강공원까지 얼마나 걸려?"처럼 가는 방법도 골랐으면 그쪽에서 답합니다.
+        return {"action": "reply", "text": CHAT_ASK_START_MESSAGE} if calls and live["action"] != "access" else live
+    asks_live = CROWD_PATTERN.search(question) or WEATHER_PATTERN.search(question)
+    # condition이 있으면 거리와 함께 혼잡도와 날씨도 비교합니다.
+    return {"action": "distance", "places": names, "condition": live.get("condition") or DEFAULT_CONDITION if asks_live else ""}
 
 
 def _live_route(tool_calls, question):
