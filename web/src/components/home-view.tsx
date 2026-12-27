@@ -3,14 +3,27 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { ask, setDraft, useChat } from "@/lib/chat-store";
-import { bannerEvents, CITY_HALL, distanceKm, homeEvents, homeSections, nearbyName, searchSections, toTab, type Point } from "@/lib/home";
+import {
+  bannerEvents,
+  canMap,
+  CITY_HALL,
+  distanceKm,
+  homeEvents,
+  homeSections,
+  nearbyName,
+  searchSections,
+  toTab,
+  type Point,
+  type TabId,
+} from "@/lib/home";
 import { isPlacePhoto } from "@/lib/place-art";
 import type { CityEvent, PlaceNow, PlacePoint } from "@/lib/types";
 import { CardSection } from "./card-section";
 import { CategoryNav } from "./category-nav";
 import { EventBanner } from "./event-banner";
+import { HomeMap } from "./home-map";
 import { HomeSearch } from "./home-search";
-import { CheckIcon, PinIcon } from "./icons";
+import { CheckIcon, ListIcon, MapIcon, PinIcon } from "./icons";
 import { PhotoCredit } from "./photo-credit";
 import { SiteHeader } from "./site-header";
 
@@ -79,6 +92,15 @@ function NoResult({ query }: { query: string }) {
   );
 }
 
+/** 홈의 주소입니다. 지도로 보던 중이면 분류를 바꿔도 지도로 보여 줍니다. */
+function homeUrl(tab: TabId, isMap: boolean, picked: string | null = null) {
+  const params = new URLSearchParams();
+  if (tab !== "all") params.set("tab", tab);
+  if (isMap) params.set("view", "map");
+  if (isMap && picked) params.set("place", picked);
+  return params.size ? `/?${params}` : "/";
+}
+
 type Props = {
   places: PlacePoint[];
   placesNow: PlaceNow[] | null; // null이면 불러오지 못한 것입니다
@@ -102,6 +124,10 @@ export function HomeView({ places, placesNow, events, today }: Props) {
         here: location.point,
         hereName: location.isMine ? "내 위치" : "서울시청",
       });
+  const hasMap = !query && placesNow !== null && canMap(tab);
+  const wantsMap = params.get("view") === "map";
+  const isMap = hasMap && wantsMap;
+  const pick = (code: string | null) => window.history.replaceState(null, "", homeUrl(tab, true, code));
   const levels = new Map((placesNow ?? []).map(({ code, level }) => [code, level]));
   const missing = [placesNow ? "" : "실시간 혼잡도", events ? "" : "문화행사"].filter(Boolean).join("와 ");
 
@@ -111,7 +137,10 @@ export function HomeView({ places, placesNow, events, today }: Props) {
         action={
           <button
             type="button"
-            onClick={location.find}
+            onClick={() => {
+              location.find();
+              if (isMap) pick(null); // 내 위치로 옮기면 앞에서 고른 장소는 화면에 없을 수 있습니다
+            }}
             disabled={location.isFinding}
             aria-label={`${location.area} 근처. ${location.isMine ? "내 위치 다시 찾기" : "내 위치로 바꾸기"}`}
             className={`flex min-h-11 max-w-[calc(100vw-210px)] items-center gap-1.5 rounded-full px-3 text-sm sm:max-w-none sm:gap-2 sm:px-4 sm:text-[15px] ${location.isMine ? "bg-gold-300 font-bold hover:bg-gold-200" : "bg-gold-100 font-medium hover:bg-gold-200"}`}
@@ -130,7 +159,7 @@ export function HomeView({ places, placesNow, events, today }: Props) {
       >
         <CategoryNav
           current={query ? undefined : tab}
-          onPick={(next) => window.history.pushState(null, "", next === "all" ? "/" : `/?tab=${next}`)}
+          onPick={(next) => window.history.pushState(null, "", homeUrl(next, wantsMap))}
         />
         <HomeSearch key={query} places={places} levels={levels} current={query} />
         <p role="status" className="mx-auto max-w-[760px] text-center text-[15px] text-sub">
@@ -139,7 +168,7 @@ export function HomeView({ places, placesNow, events, today }: Props) {
       </SiteHeader>
       <main>
         {!query && <h1 className="sr-only">지금 가기 좋은 서울 나들이</h1>}
-        {!query && tab === "all" && <EventBanner events={bannerEvents(shownEvents, today)} today={today} />}
+        {!query && !isMap && tab === "all" && <EventBanner events={bannerEvents(shownEvents, today)} today={today} />}
         <div className="mx-auto flex max-w-[1200px] flex-col gap-14 px-5 pt-9 pb-16">
           {query && (
             <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1">
@@ -158,13 +187,37 @@ export function HomeView({ places, placesNow, events, today }: Props) {
               {missing} 정보를 불러오지 못했어요. 조금 뒤 새로고침해 주세요.
             </p>
           )}
-          {sections.map((section) => (
-            <CardSection key={`${query}-${tab}-${section.id}`} section={section} isRow={!query && tab === "all"} />
-          ))}
+          {isMap ? (
+            <HomeMap
+              tab={tab}
+              places={places}
+              placesNow={placesNow}
+              here={location.isMine ? location.point : null}
+              picked={params.get("place")}
+              onPick={pick}
+            />
+          ) : (
+            sections.map((section) => (
+              <CardSection key={`${query}-${tab}-${section.id}`} section={section} isRow={!query && tab === "all"} />
+            ))
+          )}
           {!sections.length && query && <NoResult query={query} />}
           {!sections.length && !query && !missing && <p className="py-16 text-center text-sub">지금 보여 드릴 소식이 없어요.</p>}
           {sections.some(({ cards }) => cards.some(({ image }) => isPlacePhoto(image))) && <PhotoCredit />}
         </div>
+        {hasMap && (
+          <button
+            type="button"
+            onClick={() => {
+              window.history.pushState(null, "", homeUrl(tab, !isMap));
+              window.scrollTo({ top: 0, behavior: "instant" });
+            }}
+            className="sticky bottom-[max(26px,env(safe-area-inset-bottom))] z-20 mx-auto mb-6 flex min-h-12 w-fit items-center gap-2 rounded-full bg-ink px-5 font-bold text-white shadow-pop hover:bg-gold-900"
+          >
+            {isMap ? <ListIcon className="size-5" /> : <MapIcon className="size-5" />}
+            {isMap ? "목록으로 보기" : "지도로 보기"}
+          </button>
+        )}
       </main>
     </>
   );

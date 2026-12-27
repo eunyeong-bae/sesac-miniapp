@@ -107,3 +107,27 @@ export const ExpandIcon = (props: IconProps) => (
     <path d="M14 4 L20 4 L20 10 M20 4 L13.5 10.5 M10 20 L4 20 L4 14 M4 20 L10.5 13.5" strokeWidth={2.2} />
   </Icon>
 );
+
+export const PlusIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M12 5 L12 19 M5 12 L19 12" strokeWidth={2.4} />
+  </Icon>
+);
+
+export const MinusIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M5 12 L19 12" strokeWidth={2.4} />
+  </Icon>
+);
+
+export const MapIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M3.5 6.5 L9 4 L15 6.5 L20.5 4 L20.5 17.5 L15 20 L9 17.5 L3.5 20Z M9 4 L9 17.5 M15 6.5 L15 20" strokeWidth={2.2} />
+  </Icon>
+);
+
+export const ListIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M9 6 L20 6 M9 12 L20 12 M9 18 L20 18 M4.5 6 h.1 M4.5 12 h.1 M4.5 18 h.1" strokeWidth={2.4} />
+  </Icon>
+);

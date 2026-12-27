@@ -7,6 +7,7 @@ import { CrowdChart } from "@/components/crowd-chart";
 import { EventList } from "@/components/event-list";
 import { PlaceFacts } from "@/components/place-facts";
 import { PlaceIntro } from "@/components/place-intro";
+import { PlaceMap } from "@/components/place-map";
 import { PlacePhotos } from "@/components/place-photos";
 import { SiteHeader } from "@/components/site-header";
 import { VisitCard } from "@/components/visit-card";
@@ -27,8 +28,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 async function PlaceContent({ params }: Pick<Props, "params">) {
   await connection(); // 오늘 날짜는 요청이 왔을 때 정합니다.
   const { code } = await params;
-  const place = await getPlace(code);
+  const [place, places] = await Promise.all([getPlace(code), getPlaces()]);
   if (!place) notFound();
+  const point = places.find((item) => item.code === code);
 
   const { congestion, forecast, events, weather } = place;
   const today = seoulToday();
@@ -81,6 +83,7 @@ async function PlaceContent({ params }: Pick<Props, "params">) {
           )}
           <section id="access">
             <h2 className={HEADING}>가는 방법</h2>
+            {point && <PlaceMap place={point} />}
             <AccessInfo place={place} />
           </section>
         </div>

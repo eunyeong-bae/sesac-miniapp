@@ -237,6 +237,25 @@ export function homeSections({
   return sections.filter(({ on, cards }) => on.includes(tab) && cards.length > 0);
 }
 
+export type MapPlace = { card: Card; point: Point };
+
+/** 장소가 있는 분류만 지도로 볼 수 있습니다. null이면 모든 장소입니다. */
+const MAP_CATEGORY: Partial<Record<TabId, string | null>> = { all: null, park: "공원", palace: "고궁·역사", museum: "박물관" };
+
+export const canMap = (tab: TabId) => tab in MAP_CATEGORY;
+
+/** 지도에 올릴 장소입니다. 좌표는 전체 목록에만 있어 합칩니다. */
+export function mapPlaces(tab: TabId, places: PlacePoint[], placesNow: PlaceNow[]): MapPlace[] {
+  const category = MAP_CATEGORY[tab];
+  const points = new Map(places.map(({ code, lat, lng }) => [code, { lat, lng }]));
+  return placesNow
+    .filter((place) => !category || place.category === category)
+    .flatMap((place) => {
+      const point = points.get(place.code);
+      return point ? [{ card: placeCard(place), point }] : [];
+    });
+}
+
 /** 띄어쓰기와 가운뎃점, 대소문자를 빼고 비교합니다. */
 const plain = (text: string) => text.toLowerCase().replace(/[\s·()]/g, "");
 
