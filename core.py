@@ -656,27 +656,38 @@ MUSEUM_SITE = f"{MUSEUM}·{FAMILY_PARK}"
 MUSEUM_OPEN = time(9, 30)
 
 
-def museum_visit(now):
+def seoul_now():
+    return datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+
+
+def museum_visit(now, *, tomorrow=False):
     """wiki/장소/국립중앙박물관.md 기준. 묶인 장소의 관람 추천은 실내 전시 기준입니다."""
+    # 내일은 하루의 개관 여부를 봅니다. 지금 시각이 마감 뒤여도 내일 입장이 끝난 것은 아닙니다.
+    if tomorrow:
+        now += timedelta(days=1)
+    day = f"내일({now.month}월 {now.day}일 {WEEKDAYS[now.weekday()]}요일)" if tomorrow else "오늘"
     late = now.weekday() in (2, 5)
     end = time(21) if late else time(17, 30)
     cutoff = time(20, 30) if late else time(17)
-    hours = f"오늘 {MUSEUM} 관람 시간은 {MUSEUM_OPEN:%H:%M}~{end:%H:%M}이고 입장 마감은 {cutoff:%H:%M}입니다."
+    hours = f"관람 시간은 {MUSEUM_OPEN:%H:%M}~{end:%H:%M}이고 입장 마감은 {cutoff:%H:%M}입니다."
     holiday = holiday_name(now)
     state = None
-    before = now.time() < MUSEUM_OPEN
+    before = not tomorrow and now.time() < MUSEUM_OPEN
     if (now.month, now.day) == (1, 1) or holiday in ("설날", "추석"):
         state = "박물관 휴관"
-        notice = f"오늘은 {holiday or '1월 1일'}이라 {MUSEUM} 전체가 휴관합니다."
+        notice = f"{day}은 {holiday or '1월 1일'}이라 {MUSEUM} 전체가 휴관합니다."
     elif now.month % 3 == 0 and now.day <= 7 and now.weekday() == 0:
         state = "상설전시관 휴실"
-        notice = (f"오늘은 {now.month}월 첫째 월요일이라 {MUSEUM} 상설전시관과 특별전시실 1·2가 쉽니다. "
+        notice = (f"{day}은 {now.month}월 첫째 월요일이라 {MUSEUM} 상설전시관과 특별전시실 1·2가 쉽니다. "
                   "야외전시장은 엽니다.")
+    elif tomorrow:
+        notice = f"{day} {MUSEUM}은 정상 개관합니다. {hours}"
     elif now.time() >= cutoff:
         state = "박물관 입장 마감"
-        notice = f"오늘 {MUSEUM} 입장은 {cutoff:%H:%M}에 마감됐어요. 관람 종료는 {end:%H:%M}입니다."
+        notice = f"오늘 {MUSEUM} 입장은 {cutoff:%H:%M}에 마감됐어요. "
+        notice += f"관람도 {end:%H:%M}에 끝났어요." if now.time() >= end else f"관람 종료는 {end:%H:%M}입니다."
     else:
-        notice = ("아직 개관 전입니다. " if before else "지금 입장할 수 있습니다. ") + hours
+        notice = ("아직 개관 전입니다. " if before else "지금 입장할 수 있습니다. ") + f"오늘 {MUSEUM} {hours}"
     if state or before:
         notice += f" 이 안내는 {FAMILY_PARK}에는 적용되지 않습니다."
     return {
@@ -690,7 +701,7 @@ def visit_for(place_name, asked="", now=None):
     if place_name in (MUSEUM_SITE, MUSEUM):
         if FAMILY_PARK in asked and MUSEUM not in asked:
             return None
-        return museum_visit(now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None))
+        return museum_visit(now or seoul_now())
     return palace_visit(place_name, now=now, asked=asked)
 
 
@@ -1104,7 +1115,7 @@ def feature_access(place_code, place_name, topics=(), question=""):
 def place_status(place_name, citydata, asked="", with_hours=False, now=None):
     """장소 하나의 (요약, 혼잡 예측, 관람 안내)를 계산합니다. Solar를 부르지 않아 API 서버(api/)도 함께 씁니다."""
     summary = summarize_citydata(place_name, citydata)
-    now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    now = now or seoul_now()
     visit = visit_for(place_name, asked, now)
     red_zone = place_name == BUKCHON
     forecasts, recommendation = summarize_forecasts(citydata, now=now, visit=visit, red_zone=red_zone)
@@ -1133,6 +1144,8 @@ def feature_1(place_code, place_name, question="", citydata=None, guide_answer="
     museum = place_name in (MUSEUM_SITE, MUSEUM) and visit is not None
     if museum and not (WEATHER_PATTERN.search(question) or CROWD_PATTERN.search(question)):
         answer = visit["안내"]
+        if visit["상태"] and (TIME_PATTERN.search(question) or "추천" in question):
+            answer += " 오늘은 실내 관람을 추천할 시간이 남아 있지 않아요."
         if not visit["상태"] and (level := summary.get("혼잡도 단계")):
             answer += f" 현재 혼잡도는 ‘{level}’입니다."
         if best := summary.get("추천 방문 시간"):

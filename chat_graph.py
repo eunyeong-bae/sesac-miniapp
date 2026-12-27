@@ -140,6 +140,13 @@ def route(state):
         if not history:
             return {"route": core.route_question(history, state.get("known", []))}
         question = wiki_tool.inherit_topic(history, places)
+        new_place = wiki_tool.place_only(state["question"], places) if question != state["question"] else None
+        intent = wiki_tool.museum_request(question, history, places)
+        if intent in ("open", "tomorrow"):
+            visit = core.museum_visit(core.seoul_now(), tomorrow=intent == "tomorrow")
+            return {"route": {"action": "reply", "text": visit["안내"]}}
+        if intent == "recommend":
+            return {"question": question, "route": {"action": "check", "places": [core.MUSEUM]}}
         if parts := wiki_tool.split_live_question(question):
             guide, live = parts
             if query := wiki_tool.wiki_question(history, places, guide):
@@ -150,6 +157,19 @@ def route(state):
         if question != state["question"]:
             update["question"] = question
             history = [*history[:-1], {"role": "user", "text": question}]
+        if new_place:
+            # 장소만 바뀌면 기존 장소와 모델 답을 비교 후보로 보낼 이유가 없습니다.
+            if core.CROWD_PATTERN.search(question) or core.WEATHER_PATTERN.search(question):
+                if core.FUTURE_DAY_PATTERN.search(question) and not core.TODAY_PATTERN.search(question):
+                    return {**update, "route": {"action": "missing_info", "topic": "내일 이후의 날씨와 혼잡도"}}
+                return {**update, "route": {"action": "check", "places": [new_place]}}
+            task = core.route_question(history[-1:], [])
+            live = task.get("live") if task["action"] == "guide" else task
+            if live and live["action"] in ("check", "compare", "access"):
+                live["places"] = [new_place]
+                if live["action"] == "compare":
+                    live["action"] = "check"
+            return {**update, "route": task}
         return {**update, "route": core.route_question(history, state.get("known", []))}
     except FEATURE_ERRORS as error:
         return {**update, "live_reply": error_reply(error)}

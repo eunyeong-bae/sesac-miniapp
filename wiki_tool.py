@@ -3,6 +3,7 @@ import json
 import os
 import re
 import unicodedata
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -153,25 +154,44 @@ def comparison_rules(question):
     return {title for title, pattern in RULES.items() if re.search(pattern, text)}
 
 
+# 장소 이름의 일부지만 혼자서는 어디인지 알 수 없는 말입니다. "거리는?"은 가는 거리를, "어린이는?"은 요금을 묻는 말일 수 있습니다.
+GENERIC_WORDS = frozenset(
+    "거리 로데오거리 골목 먹자골목 시장 전통시장 전통 공원 대공원 광장 카페 입구 관광 특구 관광특구 마을 한옥 폭포 유적 호수 공항 "
+    "운동장 단지 디지털 디지털단지 중심지 일대 명품 가구 어린이 서울 박물관".split()
+)
+
+
+def place_only(question, places):
+    """'그럼 서울숲은?'처럼 질문의 내용이 장소 이름뿐인 경우입니다."""
+    text = re.sub(r"\s+", "", question).rstrip("?!.,")
+    name = re.sub(r"(?:은|는|도)요?$", "", re.sub(r"^(?:그럼|그러면)", "", text))
+    if FACILITY.fullmatch(name) or OTHER.fullmatch(name) or name.lower() in core.PLACE_ALIASES:
+        return name
+    if name in GENERIC_WORDS:
+        return None
+    # find_places는 문장 안에 든 장소까지 찾으므로 검색어 전체가 이름의 일부인지 확인합니다.
+    if len(name) >= 2 and any(name.lower() in p["name"].replace(" ", "").lower() for p in places):
+        return name
+    return None
+
+
 def inherit_topic(history, places):
     """장소만 바꿔 물으면 직전 사용자 질문의 장소를 교체합니다. 모델 답변은 복사하지 않습니다."""
     question = history[-1]["text"]
-    text = re.sub(r"\s+", "", question)
-    match = re.fullmatch(rf"(?:그럼|그러면)?({FACILITY.pattern})(?:은|는|도|은요|는요)?[?!.]*", text)
-    if not match:
+    name = place_only(question, places)
+    if not name or (len(history) > 1 and history[-2]["text"] == core.CHAT_ASK_START_MESSAGE):
         return question
-    name = match[1]
     for message in reversed(history[:-1]):
         if message["role"] != "user":
             continue
         previous = message["text"]
-        if re.fullmatch(rf"(?:그럼|그러면)?(?:{FACILITY.pattern}|{OTHER.pattern})(?:은|는|도|은요|는요)?[?!.]*", re.sub(r"\s+", "", previous)):
+        if place_only(previous, places):
             continue
-        if not (GUIDE.search(previous) or RULE.search(previous) or core.CROWD_PATTERN.search(previous)
-                or core.WEATHER_PATTERN.search(previous)):
+        if not (GUIDE.search(previous) or RULE.search(previous) or live_topic(previous)
+                or core.VISIT_PATTERN.search(previous) or core.TIME_PATTERN.search(previous)):
             break
         # "경복궁 입장료"와 "강남역 날씨" 모두 기존 장소를 남기지 않습니다.
-        old_names = {p["name"] for p in places if p["name"] in previous}
+        old_names = {part for p in places for part in re.split(r"[·()]", p["name"]) if part and part in previous}
         old_names.update(FACILITY.findall(previous) + OTHER.findall(previous))
         for old in sorted(old_names, key=len, reverse=True):
             previous = previous.replace(old, "")
@@ -209,6 +229,39 @@ def split_live_question(question):
     return with_place(guide), with_place(live)
 
 
+def museum_request(question, history, places):
+    """박물관의 현재·내일 개관 여부와 오늘의 추천만 코드로 처리합니다."""
+    text = re.sub(r"\s+", "", question).rstrip("?!.")
+    text = re.sub(r"^(?:그럼|그러면)", "", text)
+    # 다른 시설이나 규칙을 함께 언급한 문장은 이 경로로 가로채지 않습니다.
+    topic = re.sub(r"국립중앙박물관(?:에는|은|이|에|도)?", "", text)
+    if re.fullmatch(r"(?:지금|현재|오늘|내일)?(?:은|도)?(?:문을?)?"
+                    r"(?:열었|열어|여나|여는지|열려|여니|열까|닫았|개관|휴관|쉬어|쉬나|운영하)[가-힣]*", topic):
+        intent = "tomorrow" if "내일" in topic else "open"
+    elif re.fullmatch(r"(?:오늘|지금)?(?:은|도)?(?:몇시|언제).*(?:가면|가기|가는|가야|갈까|방문|추천).*"
+                      r"|(?:오늘|지금)?(?:추천방문시간|추천시간|방문시간추천|가기좋은시간).*", topic):
+        intent = "recommend"
+    else:
+        return None
+    if RULE.search(topic) or live_topic(topic) or re.search(r"입장료|요금|가격|예매|예약|행사|전시회|비교|요일|휴관일|개관시간", topic):
+        return None
+    if core.MUSEUM in text:
+        return intent
+    # 모델 답변의 예시나 비교 대상은 다음 질문의 장소로 쓰지 않습니다.
+    for message in reversed(history[:-1]):
+        if message["role"] != "user":
+            continue
+        said = re.sub(r"\s+", "", message["text"])
+        if recent := place_only(said, places):
+            return intent if recent == core.MUSEUM else None
+        names = set(FACILITY.findall(said) + OTHER.findall(said))
+        if names or any(p["name"].replace(" ", "") in said for p in places) or core.FAMILY_PARK in said:
+            return intent if names == {core.MUSEUM} and core.FAMILY_PARK not in said else None
+        if COMPARE.search(said):
+            break
+    return None
+
+
 def wiki_question(history, places, question=None):
     """실시간 질문은 제외하고, 장소를 생략한 후속 질문은 최근 사용자 발화로 보충합니다."""
     if not history:
@@ -242,7 +295,7 @@ def wiki_question(history, places, question=None):
         names = FACILITY.findall(said)
         if names:
             return f"{' '.join(names)}에 관한 이어진 질문입니다. {question}"
-        if OTHER.search(said) or any(p["name"].replace(" ", "") in said for p in places):
+        if OTHER.search(said) or place_only(said, places) or any(p["name"].replace(" ", "") in said for p in places):
             return None
         if COMPARE.search(said):
             break
@@ -260,6 +313,14 @@ PROMPT = """서울 나들이 이용 안내에 답합니다. 아래 목차에서 
 """
 
 
+def date_context(now):
+    def stamp(at):
+        return f"{at.year}년 {at.month}월 {at.day}일 {core.WEEKDAYS[at.weekday()]}요일 {at:%H:%M}"
+
+    return (f"서울 기준 오늘은 {stamp(now)}, 내일 같은 시각은 {stamp(now + timedelta(days=1))}입니다.\n"
+            "날짜와 요일은 문서의 조건을 적용하는 데 쓰세요. 기준 시각을 방문 시각으로 가정하거나 답에 반복하지 마세요.\n")
+
+
 def answer_wiki(question):
     try:
         items = catalog()
@@ -273,7 +334,7 @@ def answer_wiki(question):
         return NOT_FOUND, None
     model = ChatUpstage(model=core.MODEL, temperature=0, max_tokens=core.MAX_TOKENS,
                         api_key=os.getenv("UPSTAGE_API_KEY", "").strip())
-    prompt = PROMPT
+    prompt = PROMPT + date_context(core.seoul_now())
     if rules:
         if "반려동물" in rules:
             prompt += "서울대공원은 공원과 동물원·테마가든을 나누고 보조견과 안내견의 적용 장소를 구분하세요.\n"

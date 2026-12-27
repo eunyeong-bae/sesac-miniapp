@@ -5,6 +5,7 @@ import re
 import core
 import events
 import rag
+import wiki_tool
 from chat_graph import FEATURE_ERRORS, chat_graph
 from places import LEVELS, build_access
 from schemas import (
@@ -233,11 +234,17 @@ def answer_chat(request, places, load_summary):
     by_name = {place["name"]: place for place in places.values()}
     history = [{"role": message.role, "text": message.text} for message in request.messages]
     known = [code for code in dict.fromkeys(request.known) if code in places]
+    # 앞 장소의 요약을 새로 불러오는 것만으로도 서울시 API를 호출할 수 있습니다.
+    question = history[-1]["text"]
+    candidates = list(places.values())
+    skip_known = not request.task and (
+        wiki_tool.place_only(question, candidates) or wiki_tool.museum_request(question, history, candidates)
+    )
     state = {
-        "question": history[-1]["text"],
+        "question": question,
         "history": history,
-        "known": [summary for code in known if (summary := load_summary(places[code]))],
-        "places": list(places.values()),
+        "known": [] if skip_known else [summary for code in known if (summary := load_summary(places[code]))],
+        "places": candidates,
         "route": None,
         "chosen": {},
     }

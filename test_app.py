@@ -382,6 +382,93 @@ def test_museum_hours():
     check("2026-12-14T10:00", "10:00", "17:30")
 
 
+def test_museum_dialogue():
+    """실제 그래프에서 날짜 전환, 개관 판정, 당일 추천과 위키 분기를 확인합니다."""
+    places = core.load_places()
+
+    def ask(now, *questions):
+        history = [{"role": "user", "text": text} for text in questions]
+        data = make_forecast_citydata([(16, "보통", "없음"), (17, "여유", "없음"), (20, "여유", "없음")], now)
+        data["LIVE_PPLTN_STTS"][0]["AREA_CONGEST_LVL"] = "보통"
+        with (
+            patch.object(core, "seoul_now", return_value=now),
+            patch.object(core, "route_question", side_effect=AssertionError("모델 분류 불필요")),
+            patch.object(wiki_tool, "answer_wiki", side_effect=AssertionError("위키 호출 불필요")),
+            patch.object(core, "get_citydata", return_value=data) as fetch,
+        ):
+            result = chat_graph.invoke({"history": history, "question": questions[-1], "places": places})
+        reply, = result["replies"]
+        if reply.get("kind") == "check":
+            fetch.assert_called_once_with("POI089")
+        else:
+            fetch.assert_not_called()
+        return reply
+
+    opening = "국립중앙박물관 지금 열었어?"
+    tomorrow = "내일 열어?"
+    best = "오늘 몇 시에 가는 게 좋아?"
+    sunday = datetime(2026, 12, 27, 18)
+    assert "개관 전" in ask(sunday.replace(hour=9, minute=29), opening)["text"]
+    assert "지금 입장할 수" in ask(sunday.replace(hour=9, minute=30), opening)["text"]
+    assert "마감" in ask(sunday.replace(hour=17), opening)["text"]
+    assert "17:30에 끝났" in ask(sunday, opening)["text"]
+    for now, words in (
+        (sunday, ("월요일", "정상 개관", "09:30~17:30", "17:00")),
+        (datetime(2026, 12, 29, 23), ("수요일", "21:00", "20:30")),
+        (datetime(2026, 12, 31, 23, 59), ("1월 1일", "휴관")),
+        (datetime(2026, 12, 6, 18), ("상설전시관", "야외전시장")),
+    ):
+        text = ask(now, opening, tomorrow)["text"]
+        assert "내일" in text and "지금" not in text and "마감됐" not in text
+        assert all(word in text for word in words), text
+        assert ask(now, "국립중앙박물관 내일 열어?")["text"] == text
+    for now, expected in ((sunday.replace(hour=15), "16:00"), (sunday, None), (sunday.replace(day=23), "20:00")):
+        result = ask(now, opening, tomorrow, best)
+        assert result["summaries"][0].get("추천 방문 시간") == expected
+        assert (expected or "마감") in result["text"]
+        assert ask(now, "국립중앙박물관 " + best)["text"] == result["text"]
+    for other in ("용산가족공원은?", "서울숲은?", "경복궁은?", "어린이박물관은?", "국립중앙박물관과 경복궁 비교"):
+        history = [{"role": "user", "text": q} for q in (opening, other, tomorrow)]
+        assert wiki_tool.museum_request(tomorrow, history, places) is None, other
+
+    with (
+        patch.object(core, "seoul_now", return_value=datetime(2026, 12, 31, 23, 59)),
+        patch.object(wiki_tool, "ChatUpstage"),
+        patch.object(core, "answer_with_tools", return_value=("", [])) as tools,
+    ):
+        wiki_tool.answer_wiki("서울대공원 이용 시간은?")
+        prompt = tools.call_args.args[1][0].content
+        assert "2026년 12월 31일 목요일 23:59" in prompt
+        assert "2027년 1월 1일 금요일 23:59" in prompt
+
+
+def test_changed_place():
+    places = core.load_places()
+    for topic in ("날씨 어때?", "지금 사람 많아?"):
+        for place, code in (("국립중앙박물관", "POI089"), ("서울숲", "POI101"), ("용산가족공원", "POI089")):
+            history = [{"role": "user", "text": f"경복궁 {topic}"},
+                       {"role": "assistant", "text": "경복궁은 맑아요."},
+                       {"role": "user", "text": f"그럼 {place}은?"}]
+            with (
+                patch.object(core, "route_question", side_effect=AssertionError("장소 변경은 코드로 분류")),
+                patch.object(core, "get_citydata", return_value={"WEATHER_STTS": [{"TEMP": "3"}]}) as fetch,
+                patch.object(core, "ChatUpstage") as model,
+            ):
+                model.return_value.invoke.return_value.content = "확인했습니다."
+                result = chat_graph.invoke({"history": history, "question": history[-1]["text"],
+                                            "places": places, "known": [{"장소명": "경복궁"}]})
+            assert result["route"]["action"] == "check" and result["route"]["places"] == [place]
+            assert result["question"] == f"{place} {topic}"
+            fetch.assert_called_once_with(code)
+            assert "경복궁" not in str(model.return_value.invoke.call_args)
+    assert not wiki_tool.place_only("국립중앙박물관이랑 경복궁 중 어디가 나아?", places)
+    # 장소 이름에 들어 있어도 혼자서는 장소가 아닌 말은 앞 질문의 장소를 바꾸지 않습니다.
+    for word in ("거리", "시장", "입구", "카페", "관광", "공원", "어린이"):
+        assert not wiki_tool.place_only(f"{word}는?", places), word
+    for name in ("서울숲", "한강", "강남", "덕수궁", "DDP", "여의도", "남산", "국립중앙박물관", "어린이대공원", "남산타워"):
+        assert wiki_tool.place_only(f"그럼 {name}은?", places) == name, name
+
+
 def test_palace_holidays():
     for day, name, closed in [
         ("2026-12-22", "경복궁", True), ("2026-05-05", "경복궁", False), ("2026-05-06", "경복궁", True),
@@ -1422,6 +1509,8 @@ def main():
     test_visit_time_with_weather()
     test_palace_visit_time()
     test_museum_hours()
+    test_museum_dialogue()
+    test_changed_place()
     test_palace_holidays()
     test_find_places()
     test_summarize_access()

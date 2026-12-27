@@ -231,3 +231,25 @@ def test_park_only_comparison(monkeypatch):
     assert "지금 입장 불가" not in summaries[0]
     assert result.conclusion == result.places[0].comment == "용산가족공원을 추천합니다."
     assert result.places[0].name == CORE.MUSEUM_SITE
+
+
+def test_place_change_skips_previous_lookup(monkeypatch):
+    from unittest.mock import MagicMock
+    from schemas import ChatRequest
+
+    request = ChatRequest(messages=[
+        {"role": "user", "text": "경복궁 날씨 어때?"},
+        {"role": "assistant", "text": "경복궁은 맑아요."},
+        {"role": "user", "text": "국립중앙박물관은?"},
+    ], known=["POI008"])
+    load = MagicMock()
+    fetch = MagicMock(return_value={"WEATHER_STTS": [{"TEMP": "3"}]})
+    model = MagicMock()
+    model.return_value.invoke.return_value.content = "기온은 3도입니다."
+    monkeypatch.setattr(CORE, "get_citydata", fetch)
+    monkeypatch.setattr(CORE, "ChatUpstage", model)
+    response = chat.answer_chat(request, main.PLACES, load)
+    load.assert_not_called()
+    fetch.assert_called_once_with("POI089")
+    reply, = response.replies
+    assert reply.place.code == "POI089" and not reply.ranking
