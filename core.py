@@ -124,7 +124,7 @@ LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
 PARKING_TIME_PATTERN = re.compile(r"(?:\d+|한|두|세|네|다섯|여섯)\s*시간(?:\s*반|\s*\d+\s*분)?|\d+\s*분")
 ACCESS_WORD_PATTERN = re.compile(r"어떻게\s*가|지하철|막혀|막히|교통")
 # 이용 안내를 묻는 말입니다. 실시간 질문과 섞이면 모델이 문서 검색을 빠뜨리기도 해서 코드로 한 번 더 봅니다.
-GUIDE_WORD_PATTERN = re.compile(r"입장료|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
+GUIDE_WORD_PATTERN = re.compile(r"입장료|후원(?=.*(?:얼마|요금|무료))|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
 # Solar는 "가도 돼?"에도 검색 문장에 "운영 시간 입장료"를 끼워 넣습니다. (검색 문장에 끼워 넣는 말, 사용자가 정말 물었을 때 쓰는 말)
 GUIDE_TOPICS = (
     (re.compile(r"입장료|관람료|입장\s*요금|관람\s*요금|요금|할인|예매"), re.compile(r"입장료|관람료|요금|얼마|무료|공짜|돈(?!덕)|할인|비용|가격|비싸|싸|표|티켓|예매|예약|관람권|\d\s*(?:살|세)|원(?:이|에|으로)")),
@@ -739,7 +739,7 @@ def make_parking_fee_tool(lots):
     return calculate_parking_fee
 
 
-TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산", "palace_time_left": "남은 관람 시간"}  # 화면에 도구 이름과 함께 보여 줍니다
+TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산", "palace_time_left": "남은 관람 시간", "calculate_palace_fee": "고궁 요금 계산"}  # 화면에 도구 이름과 함께 보여 줍니다
 
 
 def add_tool_record(records, name, result):

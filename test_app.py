@@ -713,6 +713,42 @@ def test_time_left_tool():
     assert core.time_left_query([*before, {"role": "user", "text": "몇 시에 가면 좋아?"}], "", {}) == ""
 
 
+def test_palace_fee_tool():
+    """고궁 요금 도구의 총액과, 모델이 사람을 잘못 세었을 때 되돌려 보내는 것을 확인합니다."""
+    def total(question, **people):
+        result = rag.make_palace_fee_tool(question).invoke(people)
+        return result["결과"][-1]["값"] if "결과" in result else "오류"
+
+    family = "어른 2명, 7살 아이 1명이면 경복궁 얼마야?"
+    assert total(family, ages=[7], adults=2) == "6,000원"
+    assert total(family, adults=2, children=1) == "오류"  # 말한 나이를 빠뜨렸습니다
+    assert total(family, ages=[7, 30, 30]) == "오류"  # 말하지 않은 나이를 지어냈습니다
+    assert total("경복궁이랑 덕수궁 어른 3명 얼마야?", adults=3) == "12,000원"
+    assert total("부모님 두 분 68세, 나 30살인데 창덕궁 얼마야?", ages=[68, 68, 30]) == "3,000원"
+    # 나이를 말한 사람을 adults에 또 세면 되돌려 보내고, 정말 어른이 더 있으면 받습니다.
+    mixed = "외국인 친구 20살이랑 나 30살 경복궁 얼마야?"
+    assert total(mixed, foreign_ages=[20], ages=[30]) == "6,000원"
+    assert total(mixed, foreign_ages=[20], ages=[30], adults=2) == "오류"
+    assert total("70살 어머니랑 30살인 나, 덕수궁 얼마야?", ages=[70, 30], adults=1) == "오류"
+    assert total("70살 어머니랑 어른 2명 덕수궁 얼마야?", ages=[70], adults=2) == "2,000원"
+    assert total("친구들이랑 경복궁 얼마야?") == "오류"
+    assert total("부모님이랑 셋이 덕수궁 얼마야?", adults=2, children=1) == "오류"  # 말하지 않은 아이를 세었습니다
+    # 후원은 전각 관람권을 더하고, 문서에 없는 만 7세 미만은 빼고 알립니다.
+    assert total("어른 2명이랑 아이 1명 후원 얼마야?", adults=2, children=1) == "18,500원"
+    toddler = rag.make_palace_fee_tool("어른 2명이랑 5살 아이 후원 얼마야?").invoke({"ages": [5], "adults": 2})
+    assert toddler["결과"][-1]["값"] == "16,000원" and "1명은 후원 금액에서 뺐어요" in toddler["참고"]
+    # 단체 요금은 요금을 내는 사람이 10명일 때부터이고, 종묘에는 없습니다.
+    assert total("어른 9명 경복궁 얼마야?", adults=9) == "27,000원" and total("어른 10명 경복궁 얼마야?", adults=10) == "24,000원"
+    assert total("어른 10명 종묘 얼마야?", adults=10) == "10,000원"
+
+    records = [{"도구": "calculate_palace_fee", "결과": [{"이름": "합계", "값": "16,000원", "풀이": ""}]}]
+    assert rag.check_total("합계 16,000원이에요. 표는 12,345원이에요.", "", records) == "합계 16,000원이에요."
+    assert rag.check_total("9,000원이에요.", "", records) == "모두 16,000원이에요."
+    now = datetime(2026, 12, 27, 14)
+    for question in ("경복궁 입장료 얼마야?", "한복 입은 어른 2명 경복궁 얼마야?", "어른 2명 서울숲 얼마야?", "어른 2명 경복궁 가도 돼?"):
+        assert rag.guide_tools(question, now) == ([], []), question
+
+
 def test_temperature_match():
     """"영하"처럼 말로 쓴 기온도 데이터와 비교하고, 틀린 기온은 걸러 내는지 확인합니다."""
     for stated, actual, matched in (
@@ -1010,6 +1046,7 @@ def main():
     test_summarize_access()
     test_parking_fee_tool()
     test_time_left_tool()
+    test_palace_fee_tool()
     test_temperature_match()
     test_asked_guide_query()
     test_focus_on_question()

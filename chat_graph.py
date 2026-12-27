@@ -222,7 +222,7 @@ def own_question(state, about_event):
 def drop_parking_apology(answer):
     """주차는 다른 답이 알려 주므로 "주차 요금은 안내에 없습니다" 같은 문장을 뺍니다. 프롬프트로 막아도 자주 씁니다."""
     first, *rest = re.split(r"(?<=[.!?])\s+", answer)
-    return " ".join([first, *(part for part in rest if not re.search(r"주차.*없", part))])
+    return " ".join([first, *(part for part in rest if not re.search(r"주차.*(?:없|아니|어려|따로 확인)", part))])
 
 
 def answer_guide(state):

@@ -70,6 +70,8 @@ FREE_MIN_AGE = 65
 FREE_ENTRY_PARAGRAPH = 10  # guide_palace.txt에서 무료 대상을 설명하는 문단 번호
 ADMISSION_FEE = {"경복궁": 3000, "창덕궁": 3000, "창경궁": 1000, "덕수궁": 1000, "종묘": 1000}
 GARDEN_FEES = ((19, 5000), (7, 2500))  # 창덕궁 후원: (이 나이부터, 금액). 만 7세 미만은 문서에 없습니다
+GROUP_SIZE = 10  # 요금을 내는 사람이 이만큼이면 단체 요금입니다
+GROUP_FEE = {"경복궁": 2400, "창덕궁": 2400, "덕수궁": 800, "창경궁": 800}  # 종묘의 단체 요금은 문서에 없습니다
 PASS_FEE = 6000  # 궁궐 통합관람권. 후원은 들어 있지 않습니다
 ADMISSION_PARAGRAPH, GARDEN_PARAGRAPH, PASS_PARAGRAPH = 8, 9, 12
 # 이름 대신 묶어 부르는 말입니다. 앞에서부터 처음 맞는 것을 씁니다.
@@ -81,6 +83,24 @@ WON_PATTERN = re.compile(r"(\d[\d,]*)\s*(만|천)?\s*원")
 NO_SUM_MESSAGE = "합계 금액은 정확하게 계산해 드리지 못해요. 아래 근거에 적힌 금액을 확인해 주세요."
 # "얼마나 걸려"와 "돈덕전"은 요금 질문이 아닙니다
 FEE_PATTERN = re.compile(r"입장료|관람료|요금|얼마(?!나\s*(?:걸|오래|많))|무료|공짜|돈(?!덕)")
+
+# "어른 2명"처럼 사람 수나 나이가 있으면 총액을 도구로 계산합니다.
+PEOPLE_PATTERN = re.compile(
+    r"\d+\s*(?:명|인(?!분)|살|세)|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:명|분|사람|살)|둘이|셋이|넷이|"
+    r"어른|성인|아이|애기|아기|어린이|청소년|부모님|엄마|아빠|할머니|할아버지"
+)
+AGE_PATTERN = re.compile(r"(\d{1,3})\s*(?:살|세)")
+_PERSON = r"(?:어른|성인|부모님?|엄마|아빠|어머니|아버지|할머니|할아버지|남편|아내|부부|친구|저|나)"
+_COUNT = r"(?:\d+|한|두|세|네|다섯)\s*(?:명|분|사람)"
+ADULT_PATTERN = re.compile(rf"{_PERSON}|{_COUNT}|둘이|셋이|넷이")
+CHILD_PATTERN = re.compile(r"아이|아기|애기|애들|애\s*\S*\s*명|어린이|청소년|학생|아들|딸|동생|조카|손주|손자|손녀|자녀")
+# "외국인 친구 20살", "부모님 두 분 68세", "70살 어머니"처럼 나이와 함께 말한 사람입니다.
+AGED_PERSON_PATTERN = re.compile(
+    rf"(?:{_PERSON}\s*(?:은|는|이|가)?\s*)?(?:{_COUNT}\s*(?:은|는|이|가)?\s*)?(?:만\s*)?{AGE_PATTERN.pattern}"
+    rf"\s*(?:인|된|짜리)?\s*(?:외국인|내국인)?\s*{_PERSON}?\s*(?:{_COUNT})?"
+)
+# 나이만으로 요금이 정해지지 않는 말입니다. 문단에서 찾아 답합니다.
+SPECIAL_FEE_PATTERN = re.compile(r"한복|임산부|임신|장애|유공|다자녀|단체|할인|통합|환불|취소")
 
 NOT_FOUND_MESSAGE = (
     "안내 문서에서 답을 찾지 못했어요. 지금은 고궁과 한강공원의 이용 안내만 가지고 있어요.\n\n"
@@ -121,13 +141,14 @@ REWRITE_SYSTEM_PROMPT = """[역할]
 
 
 GUIDE_TOOL_PROMPT = """[역할]
-당신은 서울 고궁의 관람 시간을 묻는 질문에 도구로 계산해 답하는 도우미입니다.
+당신은 서울 고궁의 관람 시간과 입장료를 묻는 질문에 도구로 계산해 답하는 도우미입니다.
 
 [할 일]
 - 질문에 맞는 도구를 쓰고, 도구가 돌려준 값만 근거로 답합니다. 직접 계산하지 않습니다.
 - 묻는 것에 먼저 답합니다. 얼마나 볼 수 있는지 물으면 문을 닫을 때까지 남은 시간으로 답하고, 입장 마감도 알려 줍니다.
 - 지금 들어갈 수 없다는 결과가 나오면 그 까닭을 먼저 말합니다.
-- 질문에 없는 내용(날씨, 혼잡도, 요금, 주차)은 말하지 않습니다.
+- 입장료를 물으면 총 금액을 먼저 말합니다. 결과에 무료인 사람이 있을 때만 누가 무료인지 알려 줍니다.
+- 질문에 없는 내용(날씨, 혼잡도, 주차)은 말하지 않습니다.
 
 [출력 형식]
 - 제목과 목록 없이 친근한 한국어 한두 문장으로 씁니다."""
@@ -254,7 +275,7 @@ def remove_unknown_amounts(answer, source):
     def amounts(text):
         return {int(number.replace(",", "")) * {"만": 10000, "천": 1000}.get(unit, 1) for number, unit in WON_PATTERN.findall(text)}
 
-    known = amounts(source)
+    known = amounts(source) | ({0} if "무료" in source else set())  # "무료라서 0원"은 지어낸 금액이 아닙니다
     sentences = re.split(r"(?<=[.!?])\s+", answer.strip())
     kept = [sentence for sentence in sentences if amounts(sentence) <= known]
     if len(kept) == len(sentences):
@@ -295,7 +316,7 @@ def total_fee_answer(question):
     if not FEE_PATTERN.search(question) or not (has_garden or len(palaces) > 1):
         return None
     # 나이만으로 요금이 정해지지 않는 질문은 문단에서 찾아 답합니다.
-    if re.search(r"한복|임산부|임신|장애|유공|다자녀|단체|할인|통합|환불|취소|주차|한강", question):
+    if SPECIAL_FEE_PATTERN.search(question) or re.search(r"주차|한강", question):
         return None
 
     visitor = "외국인" if "외국인" in question else "내국인"
@@ -419,10 +440,93 @@ def make_time_left_tool(now):
     return palace_time_left
 
 
+def make_palace_fee_tool(question):
+    """총 입장료를 계산하는 도구를 만듭니다. 궁 이름과 후원은 질문에서 코드가 읽고, 모델은 누가 가는지만 넘깁니다."""
+    names = asked_palaces(question)
+    has_garden = "후원" in question
+
+    @tool
+    def calculate_palace_fee(
+        ages: list[int] | None = None, foreign_ages: list[int] | None = None, adults: int = 0, children: int = 0,
+    ) -> dict:
+        """함께 가는 사람들의 고궁 총 입장료를 계산합니다. "어른 2명, 7살 아이 1명이면 경복궁 얼마야?"처럼 사람 수나 나이를 말하며 요금을 물을 때 한 번만 씁니다.
+
+        궁은 이미 정해져 있으니 누가 가는지만 넘깁니다. 한 사람은 네 칸 가운데 한 곳에만 넣습니다.
+        ages는 나이를 말한 내국인의 나이를 한 명씩 적은 목록입니다. 예: 68세 부모님 두 분이면 [68, 68].
+        foreign_ages는 나이를 말한 외국인의 나이를 한 명씩 적은 목록입니다.
+        adults는 나이를 말하지 않은 어른 수입니다. 묻는 사람도 함께 가는데 나이를 말하지 않았으면 여기에 셉니다.
+        children은 나이를 말하지 않은 어린이와 청소년 수입니다.
+        """
+        ages, foreign_ages = list(ages or []), list(foreign_ages or [])
+        everyone = ages + foreign_ages
+        if min([adults, children, *everyone]) < 0 or not (everyone or adults or children):
+            return {"오류": "사람 수를 ages, foreign_ages, adults, children 가운데 알맞은 곳에 넣습니다."}
+        said = {int(age) for age in AGE_PATTERN.findall(question)}
+        if not set(everyone) <= said:
+            return {"오류": "질문에 나이가 없는 사람은 ages가 아니라 adults나 children에 셉니다."}
+        if missing := sorted(said - set(everyone)):
+            return {"오류": f"{', '.join(map(str, missing))}살은 adults나 children이 아니라 ages에 넣습니다."}
+        if adults and everyone and not ADULT_PATTERN.search(AGED_PERSON_PATTERN.sub(" ", question)):
+            return {"오류": "나이를 말한 사람을 adults에 또 세었습니다. adults를 0으로 하고 다시 부릅니다."}
+
+        if children and not CHILD_PATTERN.search(question):
+            return {"오류": "질문에 아이가 없습니다. 나이를 말하지 않은 사람은 adults에 셉니다."}
+
+        paid = adults + sum(FREE_MAX_AGE["내국인"] < age < FREE_MIN_AGE for age in ages)
+        paid += sum(FREE_MAX_AGE["외국인"] < age < FREE_MIN_AGE for age in foreign_ages)
+        people = len(everyone) + adults + children
+        rows, total = [], 0
+        for name in names:
+            fee = GROUP_FEE.get(name, ADMISSION_FEE[name]) if paid >= GROUP_SIZE else ADMISSION_FEE[name]
+            steps = [f"{fee:,}원 × {paid}명"] if paid else []
+            if people > paid:
+                steps.append(f"무료 {people - paid}명")
+            title = f"{name} 전각" if has_garden and name == "창덕궁" else name
+            rows.append({"이름": title, "값": f"{fee * paid:,}원", "풀이": ", ".join(steps)})
+            total += fee * paid
+        if has_garden:
+            fees = [next((fee for start, fee in GARDEN_FEES if age >= start), None) for age in everyone]
+            unknown = fees.count(None)
+            fees = [fee for fee in fees if fee is not None]
+            fees += [GARDEN_FEES[0][1]] * adults + [GARDEN_FEES[1][1]] * children
+            steps = [f"{fee:,}원 × {fees.count(fee)}명" for fee in dict.fromkeys(fees)]
+            if unknown:
+                steps.append(f"만 {GARDEN_FEES[1][0]}세 미만 {unknown}명은 요금을 알 수 없음(무료인지도 모름)")
+            rows.append({"이름": "창덕궁 후원", "값": f"{sum(fees):,}원", "풀이": " + ".join(steps)})
+            total += sum(fees)
+        if len(rows) > 1:
+            rows.append({"이름": "합계", "값": f"{total:,}원", "풀이": "모두 더한 금액"})
+
+        notes = []
+        if has_garden:
+            notes.append("후원을 보려면 전각 관람권도 함께 있어야 해서 둘을 더했어요.")
+            if unknown:
+                notes.append(f"만 {GARDEN_FEES[1][0]}세 미만의 후원 요금은 안내 문서에 없어 {unknown}명은 후원 금액에서 뺐어요.")
+        if people > paid:
+            free = f"만 {FREE_MAX_AGE['내국인']}세 이하(외국인은 만 {FREE_MAX_AGE['외국인']}세 이하)"
+            notes.append(f"{free}와 만 {FREE_MIN_AGE}세 이상은 무료이고 신분증이 필요해요.")
+        if adults:
+            notes.append(f"나이를 말하지 않은 어른은 만 {FREE_MAX_AGE['내국인'] + 1}~{FREE_MIN_AGE - 1}세로 계산했어요.")
+        if has_garden and children:
+            notes.append(f"아이의 후원 요금은 만 {GARDEN_FEES[1][0]}~{GARDEN_FEES[0][0] - 1}세로 계산했어요.")
+        if paid >= GROUP_SIZE:
+            notes.append(f"유료 관람객이 {GROUP_SIZE}명 이상이라 단체 요금이 있는 궁은 단체 요금으로 계산했어요.")
+        elif paid and sum(ADMISSION_FEE[name] for name in names) > PASS_FEE:
+            price = f"한 사람에 {PASS_FEE:,}원" + (f", {paid}명이면 {PASS_FEE * paid:,}원" if paid > 1 else "")
+            notes.append(f"궁궐 통합관람권은 {price}이라 따로 사는 것보다 싸요(후원 제외).")
+        return {"조건": f"{'·'.join(names)}, {people}명", "결과": rows, "참고": " ".join(notes)}
+
+    return calculate_palace_fee
+
+
 def guide_tools(question, now):
     """질문에 필요한 도구와, 그 도구의 근거가 되는 문단 번호를 돌려줍니다. 다른 질문은 전과 같이 문서에서 찾습니다."""
+    if FEE_PATTERN.search(question) and PEOPLE_PATTERN.search(question) and not SPECIAL_FEE_PATTERN.search(question):
+        if asked_palaces(question):
+            numbers = [ADMISSION_PARAGRAPH, FREE_ENTRY_PARAGRAPH, *([GARDEN_PARAGRAPH] if "후원" in question else [])]
+            return [make_palace_fee_tool(question)], numbers
     palaces = [name for name in PALACE_NAMES if name in question]
-    if not palaces or "후원" in question:  # 후원은 입장 시간과 요금이 따로 있습니다
+    if not palaces or "후원" in question:  # 후원은 입장 시간이 따로 있습니다
         return [], []
     is_today = TODAY_PATTERN.search(question) or not FUTURE_DAY_PATTERN.search(question)
     if TIME_LEFT_PATTERN.search(question) and is_today:
@@ -436,6 +540,15 @@ def palace_paragraphs(numbers):
         chunk for chunk in guide_chunks()
         if chunk.metadata["guide"] == "palace" and chunk.metadata["paragraph"] in numbers
     ]
+
+
+def check_total(answer, question, records):
+    """요금 답에서 도구가 돌려주지 않은 금액을 빼고, 총 금액이 빠졌으면 코드가 앞에 붙입니다."""
+    answer = remove_unknown_amounts(answer, f"{question}\n{records}").replace(NO_SUM_MESSAGE, "").strip()
+    if records[-1]["도구"] != "calculate_palace_fee":
+        return answer
+    total = records[-1]["결과"][-1]["값"]
+    return answer if total in answer else f"모두 {total}이에요. {answer}".strip()
 
 
 def tool_answer(question, now=None, note=""):
@@ -459,7 +572,7 @@ def tool_answer(question, now=None, note=""):
     ], tools)
     if not records or not answer.strip():
         return None, [], []
-    return answer.strip(), palace_paragraphs(numbers), records
+    return check_total(answer, question, records), palace_paragraphs(numbers), records
 
 
 def calculated_answer(question):
