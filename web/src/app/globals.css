@@ -65,6 +65,13 @@
     outline: 3px solid var(--color-gold-800);
     outline-offset: 3px;
   }
+  /* 아이폰에서는 키보드를 열면 화면을 덮은 대화창 아래로 뒤의 글자가 비칩니다. 대화창이 다 올라온 뒤(300ms) 뒤 화면을 숨깁니다. */
+  @media (max-width: 639px) {
+    body:has(> dialog:modal) > :is(div, footer) {
+      visibility: hidden;
+      transition: visibility 0s 300ms;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
