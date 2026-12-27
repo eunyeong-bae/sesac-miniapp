@@ -26,7 +26,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - `api/`는 패키지 목록(`api/pyproject.toml`)을 따로 둔다. Vercel의 Python 한도가 500MB인데 streamlit을 넣으면 552MB다(2026-12-25 측정).
   맨 위 `pyproject.toml`과 같이 쓰는 패키지는 버전을 맞춘다
 - 판정은 `core.py`의 `place_status`가 하고 `api/places.py`는 응답 모양만 바꾼다. 화면에서 다시 판정하지 않는다
-- `core.py`를 불러 쓰는 파일이 늘면 `api/build.py`의 `SHARED_FILES`에도 더한다. Vercel은 `api/`만 올리므로 배포할 때 복사한다(아직 Vercel에서 확인하지 않음)
+- `core.py`를 불러 쓰는 파일이 늘면 `api/build.py`의 `SHARED_FILES`에도 더한다. Vercel은 `api/`만 올리므로 배포할 때 복사한다(2026-12-27에 `api/`만 떼어 확인했고, Vercel에서는 아직 확인하지 않음)
 - 응답 모양은 `api/schemas.py`와 `web/src/lib/types.ts` 두 곳에 있다. 함께 고친다
 - Next.js 16은 `cacheComponents`를 쓴다. 실시간 데이터는 `"use cache"`와 `cacheLife`로 1분마다 새로 받고, `params`를 읽는 부분은 `<Suspense>`로 감싼다.
   코드를 쓰기 전에 `web/node_modules/next/dist/docs/`에서 확인한다
@@ -40,7 +40,14 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
 - 홈 검색창은 대화가 아니라 검색 결과(`/?q=`, `searchSections`)로 간다. 이름, 분류, 행사 장소에 낱말이 모두 들어 있는 장소와 행사를 보여 주고, 결과가 없을 때만 대화를 권한다
 - 플로팅 대화창(`chat-widget.tsx`)은 `layout.tsx`에 있어 화면을 옮겨도 열려 있고, `/chat`에서는 숨는다. 대화 화면과 `conversation.tsx`, 대화 상태를 함께 쓴다.
   640px 미만에서는 화면 전체를 덮는 modal로 열고, 그 안에서 장소로 이동하면 닫는다. 대화창 안에도 들어가는 카드는 화면 너비(`sm:`)가 아니라 칸 너비(`@container`, `@xl:`)로 열 수를 정한다
-- `/chat`은 부를 때마다 Solar 요금이 들지만 아직 호출 횟수 제한이 없다. 공개 배포 전에 넣는다
+- Vercel 배포: 프로젝트를 둘로 나눈다. Root Directory가 하나는 `api`, 하나는 `web`이다. 서버 위치는 두 폴더의 `vercel.json`에서 서울(`icn1`)로 정했다(Supabase도 서울).
+  환경 변수는 API에 `UPSTAGE_API_KEY`, `SEOUL_API_KEY`, `SUPABASE_DB_URL`, `CHAT_PROXY_SECRET`, 화면에 `API_URL`, `NEXT_PUBLIC_KAKAO_MAP_KEY`, `CHAT_PROXY_SECRET`이다.
+  `NEXT_PUBLIC_`으로 시작하는 값은 빌드할 때 들어가므로 바꾸면 다시 배포한다. API가 꺼져 있어도 화면은 빌드된다.
+  API는 `build.py`가 `api/` 밖의 파일을 복사하므로 Root Directory 설정의 "Include files outside the root directory"를 끄지 않는다. 배포한 뒤 비밀값 없이 `/chat`을 불러 403이 나오는지 확인한다
+- 대화 횟수 제한(`api/limits.py`): `/chat`은 부를 때마다 Solar 요금이 들어 답을 만들기 전에 센다. 한 사람이 1분 6번, 하루 40번, 모두 합쳐 하루 300번이고 넘으면 429를 돌려준다.
+  막힌 질문은 세지 않는다(한 사람이 전체 횟수를 다 쓰지 못하게). 사람은 IP로 구분하므로 같은 와이파이는 함께 센다. IP는 저장하지 않고 날마다 바뀌는 해시로 바꾼다
+  - Vercel(`VERCEL` 환경 변수)에서는 Supabase의 `outing_chat_usage` 테이블에 세고, 내 컴퓨터나 DB가 안 될 때는 서버 메모리에 센다. 테이블은 `cd api && uv run python prepare_limit.py`로 만들었다(2026-12-27)
+  - `CHAT_PROXY_SECRET`을 화면과 API 서버의 Vercel 환경 변수에 같은 값으로 넣는다. API 주소를 직접 불러 IP를 꾸미는 것을 막는다. 없으면 배포한 API는 대화를 받지 않는다(503). 내 컴퓨터에서는 비워 둔다
 - 계절 색: 서울 날짜로 3~5월 봄(분홍), 6~8월 여름(초록), 9~11월 가을(노랑, 갈색), 12~2월 겨울(하늘색). 색 표는 `web/src/lib/season.ts`의 `PALETTES` 하나다.
   `layout.tsx`가 `<html>`에 색을 넣고(한 시간마다 다시 확인), 삽화는 `/art/계절/이름.svg`가 `public/art`의 가을 그림을 계절 색으로 바꿔 준다.
   화면에는 색 값을 직접 적지 않고 `gold-*`를 쓰고, 삽화는 `next/image` 대신 `season.tsx`의 `Art`로 보여 준다. 새 삽화는 가을 색 표에 있는 색으로만 그린다.
