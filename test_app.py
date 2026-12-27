@@ -112,12 +112,40 @@ def find_mismatches(values, summary):
     ]
 
 
+def fix_misread_values(values, answer, summary):
+    """검사용 Solar가 지금 날씨로 뽑은 비·눈 예보를 예보로 옮기고, 추천 시각으로 뽑은 관람 시각을 뺍니다."""
+    kept = dict(values)
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", answer)
+
+    falling = kept.get("비나 눈")
+    forecast = summary.get("오늘 비·눈 예보", "")
+    if falling in ("비", "눈") and falling in forecast:
+        said = [sentence for sentence in sentences if falling in sentence]
+        only_forecast = all("예보" in sentence and not re.search("지금|현재", sentence) for sentence in said)
+        # 예보 시각까지 데이터와 같을 때만 인정합니다.
+        if said and only_forecast and re.findall(r"\d+", " ".join(said)) == re.findall(r"\d+", forecast):
+            del kept["비나 눈"]
+            kept["비·눈 예보"] = forecast
+
+    hour = re.match(r"\d+", kept.get("추천 시각", ""))
+    if hour:
+        pattern = rf"(?<!\d)0?{int(hour.group())}(?::\d\d|시)"
+        said = [sentence for sentence in sentences if re.search(pattern, sentence)]
+        if (
+            re.search(pattern, summary.get("관람 안내", ""))
+            and said
+            and all(re.search("관람|입장", sentence) and "추천" not in sentence for sentence in said)
+        ):
+            del kept["추천 시각"]
+    return kept
+
+
 def judge_place_answer(answer, summary):
     """기능 1의 답에 방문 판단, 혼잡도, 날씨가 있고 값이 요약 데이터와 같은지 판정합니다."""
-    values = extract_answer_values(answer)
+    values = fix_misread_values(extract_answer_values(answer), answer, summary)
     problems = find_mismatches(values, summary)
     problems += [f"{name} 없음" for name in ("방문 판단", "혼잡도") if name not in values]
-    if not {"비나 눈", "하늘", "기온"} & set(values):
+    if not {"비나 눈", "비·눈 예보", "하늘", "기온"} & set(values):
         problems.append("날씨 없음")
     if problems:
         return "아니요", " / ".join(problems)
@@ -136,7 +164,9 @@ def judge_comparison(place_names, result, ranking, summaries):
         if name not in ranks or not comments.get(name, "").strip():
             problems.append(f"{name}: 순위나 이유 없음")
             continue
-        mismatches = find_mismatches(extract_answer_values(comments[name]), summary_by_name[name])
+        summary = summary_by_name[name]
+        values = fix_misread_values(extract_answer_values(comments[name]), comments[name], summary)
+        mismatches = find_mismatches(values, summary)
         problems += [f"{name}: {mismatch}" for mismatch in mismatches]
     if problems:
         return "아니요", " / ".join(problems)
@@ -162,6 +192,20 @@ def test_find_mismatches():
     assert len(find_mismatches(different, summary)) == len(different)
     assert find_mismatches({"비나 눈": "비"}, {"강수 형태": "없음"}) == ["비나 눈 비 ≠ 오지 않음"]
     assert find_mismatches({"기온": "5도", "추천 시각": "19시"}, {}) == ["기온 5도 ≠ 데이터 없음", "추천 시각 19시 ≠ 데이터 없음"]
+
+
+def test_fix_misread_values():
+    """잘못 뽑은 값만 빼고, 답이 정말 틀린 경우는 그대로 남기는지 확인합니다."""
+    summary = {"오늘 비·눈 예보": "17~23시 눈", "관람 안내": "관람은 09:00에 시작하고 입장은 16:30에 마감합니다."}
+    snow, nine = {"비나 눈": "눈"}, {"추천 시각": "9시"}
+    assert fix_misread_values(snow, "가기 좋습니다. 다만 오늘 17~23시에는 눈 예보가 있으니 참고하세요.", summary) == {"비·눈 예보": "17~23시 눈"}
+    assert fix_misread_values(nine, "지금 들어갈 수 있으며 관람은 09:00에 시작합니다.", summary) == {}
+    for answer in ("지금 눈이 옵니다. 17~23시에는 눈 예보가 있습니다.", "지금 눈이 오고 17~23시에도 눈 예보가 있습니다.", "눈이 내립니다.", "13~15시에는 눈 예보가 있습니다."):
+        assert fix_misread_values(snow, answer, summary) == snow
+    assert fix_misread_values(snow, "17~23시에는 눈 예보가 있습니다.", {}) == snow
+    for answer in ("9시에 가는 것을 추천합니다. 관람은 09:00에 시작합니다.", "관람하기 좋은 추천 시간은 9시입니다.", "19시까지 관람합니다."):
+        assert fix_misread_values(nine, answer, summary) == nine
+    assert fix_misread_values({"추천 시각": "13시"}, "입장 전 13시가 좋습니다.", summary) == {"추천 시각": "13시"}
 
 
 def test_rank_places():
@@ -838,6 +882,7 @@ def run_case(places, test_case):
 def main():
     load_dotenv(".env", override=True)
     test_find_mismatches()
+    test_fix_misread_values()
     test_rank_places()
     test_rank_places_by_traffic()
     test_rank_blocked_palace()
