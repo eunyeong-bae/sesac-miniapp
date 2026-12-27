@@ -469,6 +469,27 @@ def test_changed_place():
         assert wiki_tool.place_only(f"그럼 {name}은?", places) == name, name
 
 
+def test_fee_follow_up():
+    """사람만 바꿔 물으면 위키 장소의 요금 질문을 이어받고, 다른 주제나 고궁은 전과 같은 길로 보냅니다."""
+    places = core.load_places()
+
+    def query(*texts):
+        return wiki_tool.wiki_question([{"role": "user", "text": text} for text in texts], places)
+
+    fee = "서울대공원 입장료 얼마야?"
+    for word, who in (("어린이는?", "어린이"), ("그럼 청소년은?", "청소년"), ("5살이면?", "5살"),
+                      ("만 65세 이상은?", "만65세이상"), ("단체는요?", "단체")):
+        assert query(fee, word) == f"{fee} 다른 요금은 빼고 {who} 요금만 알려 주세요.", word
+    assert query(fee, "어린이는?", "청소년은?") == f"{fee} 다른 요금은 빼고 청소년 요금만 알려 주세요."
+    for texts in (("서울대공원 몇 시까지 해?", "입장료는?"), ("경복궁 입장료 얼마야?", "서울대공원은?"),
+                  ("서울대공원 주차돼? 입장료는 얼마야?",)):
+        result = query(*texts, "어린이는?")
+        assert "서울대공원" in result and "입장료" in result and "경복궁" not in result, texts
+    for texts in (("경복궁 입장료 얼마야?",), (fee, "덕수궁은?"), ("서울대공원 날씨 어때?",),
+                  ("국립중앙박물관 음식 먹어도 돼?",), ()):
+        assert query(*texts, "어린이는?") is None, texts
+
+
 def test_palace_holidays():
     for day, name, closed in [
         ("2026-12-22", "경복궁", True), ("2026-05-05", "경복궁", False), ("2026-05-06", "경복궁", True),
@@ -1512,6 +1533,7 @@ def main():
     test_museum_dialogue()
     test_changed_place()
     test_palace_holidays()
+    test_fee_follow_up()
     test_find_places()
     test_summarize_access()
     test_parking_fee_tool()

@@ -262,12 +262,36 @@ def museum_request(question, history, places):
     return None
 
 
+# "어린이는?", "5살이면?"처럼 누구의 요금인지만 바꿔 묻는 말입니다.
+AUDIENCE = re.compile(
+    r"(?:그럼|그러면)?((?:(?:만)?\d{1,3}(?:살|세)(?:이상|이하|미만)?(?:아이|어린이)?"
+    r"|어린이|아이|아기|유아|초등학생|중학생|고등학생|대학생|학생|청소년|어른|성인|노인|어르신|경로|장애인|외국인|단체)"
+    r"(?:들)?)(?:은|는|도|이면|면)?요?[?!.]*"
+)
+FEE = re.compile(r"입장료|관람료|요금|가격|얼마|무료|공짜")
+
+
+def inherit_fee(history, places):
+    """사람만 바꿔 물으면 바로 앞의 요금 질문에 붙입니다. 앞 질문이 위키의 요금이 아니면 None입니다."""
+    who = AUDIENCE.fullmatch(re.sub(r"\s+", "", history[-1]["text"]))[1]
+    for index in range(len(history) - 2, -1, -1):
+        message = history[index]
+        if message["role"] != "user" or AUDIENCE.fullmatch(re.sub(r"\s+", "", message["text"])):
+            continue
+        parts = split_live_question(message["text"])
+        previous = wiki_question(history[:index + 1], places, parts[0] if parts else None)
+        return f"{previous} 다른 요금은 빼고 {who} 요금만 알려 주세요." if previous and FEE.search(previous) else None
+    return None
+
+
 def wiki_question(history, places, question=None):
     """실시간 질문은 제외하고, 장소를 생략한 후속 질문은 최근 사용자 발화로 보충합니다."""
     if not history:
         return None
     question = question or inherit_topic(history, places)
     text = re.sub(r"\s+", "", question)
+    if AUDIENCE.fullmatch(text):
+        return inherit_fee(history, places)
     if live_topic(question) or core.DISTANCE_PATTERN.search(question) or re.search(r"주차|행사|축제|공연|콘서트|전시회|전시추천|전시(?:중|해|있)|무슨전시|거리|실시간|추천(?:방문)?시간|지금가기", text):
         return None
     rule = RULE.search(text)
