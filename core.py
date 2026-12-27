@@ -1,5 +1,6 @@
 """서울 나들이 앱의 데이터 처리와 Solar 호출 기능입니다."""
 import csv
+import json
 import os
 import re
 from datetime import datetime, time, timedelta
@@ -9,7 +10,8 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
 from langchain_upstage import ChatUpstage
 from pydantic import BaseModel, Field
 
@@ -69,7 +71,8 @@ ACCESS_SYSTEM_PROMPT = """[역할]
 [할 일]
 - 사용자 질문에 먼저 답하고, 제공된 데이터만 근거로 설명합니다.
 - 주차장을 안내할 때는 빈자리는 확인할 수 없다고 덧붙입니다.
-- 주차 요금은 제공된 기준 그대로 말하고, 총액을 계산하지 않습니다.
+- 주차 시간을 말하지 않고 요금을 물으면 제공된 기준을 그대로 말합니다.
+- 주차할 시간을 말하며 요금을 물으면 calculate_parking_fee 도구를 쓰고, 도구가 돌려준 금액만 말합니다. 직접 계산하지 않습니다.
 - 소요 시간이나 거리, 출구 번호처럼 데이터에 없는 내용은 만들지 않습니다.
 
 [출력 형식]
@@ -118,6 +121,7 @@ CHAT_OUT_OF_SCOPE_MESSAGE = "나들이와 관계없는 질문이라 답하기 �
 CHAT_MISSING_INFO_MESSAGE = "정보는 아직 확인할 수 없어요. 지금은 장소별 혼잡도, 오늘 날씨와 예보, 미세먼지, 추천 방문 시간, 가는 방법(도로, 지하철, 주차, 따릉이)과 고궁·한강공원 이용 안내를 알려 드릴 수 있어요."
 FUTURE_DAY_PATTERN = re.compile(r"내일|모레|글피|다음\s*주|주말")  # 데이터는 오늘 것만 안내합니다
 LIVE_ACCESS_PATTERN = re.compile(r"주차(?!.*과태료)|따릉이")
+PARKING_TIME_PATTERN = re.compile(r"(?:\d+|한|두|세|네|다섯|여섯)\s*시간(?:\s*반|\s*\d+\s*분)?|\d+\s*분")
 ACCESS_WORD_PATTERN = re.compile(r"어떻게\s*가|지하철|막혀|막히|교통")
 # 이용 안내를 묻는 말입니다. 실시간 질문과 섞이면 모델이 문서 검색을 빠뜨리기도 해서 코드로 한 번 더 봅니다.
 GUIDE_WORD_PATTERN = re.compile(r"입장료|관람료|관람\s*시간|운영\s*시간|쉬는\s*날|휴무|휴관|문\s*(?:을\s*)?(?:열|여|닫)|열어|여나|닫아|반려|강아지|텐트|돗자리")
@@ -182,6 +186,9 @@ RANK_FACTORS = {
 ROAD_ORDER = {"원활": 0, "서행": 1, "정체": 2}
 ACCESS_TOPICS = ("도로", "지하철", "주차", "따릉이")
 ACCESS_LIST_LIMIT = 3  # 주차장과 따릉이 대여소를 장소마다 보여 줄 최대 개수
+MAX_TOOL_ROUNDS = 3  # 질문 하나에서 모델이 도구를 부를 수 있는 횟수
+MAX_PARKING_MINUTES = 24 * 60
+PARKING_FEE_NOTE = "기본 요금으로 계산했고 하루 최대 요금과 할인은 반영하지 않았어요."
 CHAT_HISTORY_LIMIT = 8  # 질문을 분류할 때 함께 보내는 최근 메시지 수
 MODEL = "solar-mini-4-5"
 TEMPERATURE = 0.3  # 낮을수록 같은 입력에 비슷한 답이 나옵니다
@@ -665,7 +672,8 @@ def _parking_fee(lot):
     return fee
 
 
-def _summarize_parking(lots):
+def merge_parking_lots(lots):
+    """같은 주차장을 이름으로 합치고, 요금 정보가 있는 곳, 큰 곳 순서로 놓습니다."""
     merged = {}
     for lot in lots:
         name = str(lot.get("PRK_NM") or "").strip()
@@ -674,7 +682,94 @@ def _summarize_parking(lots):
         # 같은 주차장이 두 번 오면 요금 단위 시간이 있는 쪽을 씁니다.
         if name not in merged or (not _to_int(merged[name].get("TIME_RATES")) and _to_int(lot.get("TIME_RATES"))):
             merged[name] = lot
-    ordered = sorted(merged.values(), key=lambda lot: (not _to_int(lot.get("RATES")), -(_to_int(lot.get("CPCTY")) or 0)))
+    return sorted(merged.values(), key=lambda lot: (not _to_int(lot.get("RATES")), -(_to_int(lot.get("CPCTY")) or 0)))
+
+
+def parking_total(lot, minutes):
+    """(총 요금, 계산 과정)을 돌려줍니다. 데이터로 계산할 수 없으면 총 요금은 None입니다."""
+    if lot.get("PAY_YN") == "N":
+        return 0, "무료 주차장"
+    base, base_time = _to_int(lot.get("RATES")), _to_int(lot.get("TIME_RATES"))
+    extra, extra_time = _to_int(lot.get("ADD_RATES")), _to_int(lot.get("ADD_TIME_RATES"))
+    if not base or not base_time:
+        return None, "요금 정보가 부족해 계산할 수 없음"
+    if minutes <= base_time:
+        return base, f"기본 {base_time}분 {base:,}원"
+    if not extra or not extra_time:
+        return None, f"기본 {base_time}분 뒤의 요금 정보가 없어 계산할 수 없음"
+    count = -(-(minutes - base_time) // extra_time)  # 5분 단위 요금이면 1분만 넘어도 5분 요금을 냅니다
+    return base + extra * count, f"기본 {base_time}분 {base:,}원 + {extra_time}분마다 {extra:,}원 × {count}번"
+
+
+def minutes_text(minutes):
+    hours, rest = divmod(minutes, 60)
+    return " ".join(part for part in (f"{hours}시간" if hours else "", f"{rest}분" if rest else "") if part)
+
+
+def make_parking_fee_tool(lots):
+    """장소 한 곳의 주차장(lots)으로 요금을 계산하는 도구를 만듭니다. 요금은 모델이 넘기지 않고 서울시 데이터에서 읽습니다."""
+
+    @tool
+    def calculate_parking_fee(minutes: int, parking_lot: str = "") -> dict:
+        """주차할 시간을 알 때 주차장의 총 주차 요금을 계산하는 도구입니다. 사용자가 "2시간 주차하면 얼마야?"처럼 주차할 시간을 넣어 질문했을 때만 사용합니다. 시간을 말하지 않았으면 쓰지 않습니다.
+
+        minutes는 주차할 시간을 분으로 바꾼 값입니다. 예: 2시간이면 120.
+        parking_lot은 사용자가 말한 주차장 이름입니다. 주차장을 콕 집어 말하지 않았으면 비우고, 그러면 안내한 주차장을 모두 계산합니다.
+        """
+        if not 0 < minutes <= MAX_PARKING_MINUTES:
+            return {"오류": "주차 시간은 1분부터 24시간까지 계산할 수 있습니다."}
+        name = _normalize_place(parking_lot)
+        chosen = [lot for lot in lots if name in _normalize_place(lot["PRK_NM"])] if name else lots
+        if not chosen:
+            return {"오류": f"'{parking_lot}' 주차장이 없습니다.", "주차장 목록": [lot["PRK_NM"].strip() for lot in lots[:ACCESS_LIST_LIMIT]]}
+        results = []
+        for lot in chosen[:ACCESS_LIST_LIMIT]:
+            total, steps = parking_total(lot, minutes)
+            results.append({"이름": lot["PRK_NM"].strip(), "값": "계산할 수 없음" if total is None else f"{total:,}원", "풀이": steps})
+        return {"조건": f"{minutes_text(minutes)} 주차", "결과": results, "참고": PARKING_FEE_NOTE}
+
+    return calculate_parking_fee
+
+
+TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산"}  # 화면에 도구 이름과 함께 보여 줍니다
+
+
+def add_tool_record(records, name, result):
+    """화면에 보여 줄 도구 기록을 더합니다. 주차장마다 따로 불러도 조건이 같으면 하나로 합칩니다."""
+    same = next((item for item in records if (item["도구"], item["조건"]) == (name, result["조건"])), None)
+    if same:
+        same["결과"] += [row for row in result["결과"] if row not in same["결과"]]
+    else:
+        records.append({"도구": name, "제목": TOOL_TITLES.get(name, name), **result, "결과": list(result["결과"])})
+
+
+def answer_with_tools(model, messages, tools):
+    """모델이 필요할 때 도구를 부르게 하고 (답변, 도구 기록)을 돌려줍니다.
+
+    모델은 부를 도구와 인자만 정합니다. 실행은 이 함수가 하고, 결과를 ToolMessage로 돌려주면 모델이 그 값으로 답을 씁니다.
+    """
+    by_name = {item.name: item for item in tools}
+    caller = model.bind_tools(tools) if tools else model
+    messages = list(messages)
+    records = []
+    for _ in range(MAX_TOOL_ROUNDS):
+        response = caller.invoke(messages)
+        if not response.tool_calls:
+            return response.content, records
+        messages.append(response)
+        for call in response.tool_calls:
+            try:
+                result = by_name[call["name"]].invoke(call["args"])
+            except (KeyError, ValueError) as error:  # 없는 도구나 모양이 다른 인자. 모델이 고쳐 부르도록 알려 줍니다
+                result = {"오류": f"도구를 실행하지 못했습니다({type(error).__name__})."}
+            if "결과" in result:
+                add_tool_record(records, call["name"], result)
+            messages.append(ToolMessage(content=json.dumps(result, ensure_ascii=False), tool_call_id=call["id"]))
+    return model.invoke(messages).content, records  # 계속 부르기만 하면 도구 없이 답하게 합니다
+
+
+def _summarize_parking(lots):
+    ordered = merge_parking_lots(lots)
     # CUR_PRK_CNT는 공식 설명이 "주차 가능 면수"와 "주차 차량 수"로 엇갈려 빈자리 안내에 쓰지 않습니다.
     return {
         "주차장 수": len(ordered),
@@ -762,8 +857,9 @@ def summarize_access(place_name, citydata):
 
 
 def feature_access(place_code, place_name, topics=(), question=""):
-    """가는 방법을 조회해 (답변, 요약 데이터)를 돌려줍니다. topics가 비면 모든 항목을 봅니다."""
-    access = summarize_access(place_name, get_citydata(place_code))
+    """가는 방법을 조회해 (답변, 요약 데이터, 도구 기록)을 돌려줍니다. topics가 비면 모든 항목을 봅니다."""
+    citydata = get_citydata(place_code)
+    access = summarize_access(place_name, citydata)
     selected = [topic for topic in ACCESS_TOPICS if topic in topics] or list(ACCESS_TOPICS)
     access = {"장소명": place_name, **{topic: access[topic] for topic in selected}}
     known = {
@@ -775,11 +871,14 @@ def feature_access(place_code, place_name, topics=(), question=""):
         max_tokens=MAX_TOKENS,
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
-    answer = model.invoke([
+    tools = []
+    if "주차" in selected and has_access_info(access, "주차"):
+        tools.append(make_parking_fee_tool(merge_parking_lots(citydata["PRK_STTS"])))
+    answer, records = answer_with_tools(model, [
         SystemMessage(content=ACCESS_SYSTEM_PROMPT),
         HumanMessage(content=f"장소: {place_name}\n가는 방법 요약 데이터:\n{known}\n사용자 질문: {question or '어떻게 가면 좋아?'}"),
-    ]).content
-    return answer, access
+    ], tools)
+    return answer, access, records
 
 
 def place_status(place_name, citydata, asked="", with_hours=False):

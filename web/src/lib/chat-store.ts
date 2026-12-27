@@ -66,7 +66,7 @@ export const useChat = () => useSyncExternalStore(subscribe, getSnapshot, () => 
 /** 답을 받지 못했을 때, 같은 질문을 다시 누를 수 있게 이어서 물어보기에 넣어 둡니다. 다시 물어도 안 되면 넣지 않습니다. */
 function failure(text: string, question: string, canRetry = true): AssistantMessage {
   const reply: ChatReply = {
-    text, isError: true, place: null, access: null, ranking: [], rankedBy: null, events: [], eventTotal: 0, options: null, sources: [],
+    text, isError: true, place: null, access: null, ranking: [], rankedBy: null, events: [], eventTotal: 0, options: null, tools: [], sources: [],
   };
   return { id: crypto.randomUUID(), role: "assistant", replies: [reply], followUps: canRetry ? [question] : [] };
 }

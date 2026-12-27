@@ -211,6 +211,12 @@ def own_question(state, about_event):
     return " ".join(part for part in parts if bool(core.EVENT_PATTERN.search(part)) == about_event) or question
 
 
+def drop_parking_apology(answer):
+    """주차는 다른 답이 알려 주므로 "주차 요금은 안내에 없습니다" 같은 문장을 뺍니다. 프롬프트로 막아도 자주 씁니다."""
+    first, *rest = re.split(r"(?<=[.!?])\s+", answer)
+    return " ".join([first, *(part for part in rest if not re.search(r"주차.*없", part))])
+
+
 def answer_guide(state):
     try:
         note = GUIDE_ONLY_NOTE if state.get("selected") or state.get("live_reply") else ""
@@ -220,6 +226,8 @@ def answer_guide(state):
     except FEATURE_ERRORS as error:
         return {"guide_reply": error_reply(error)}
     if result["answer"]:
+        if state.get("selected") and state["route"]["action"] == "access":
+            result["answer"] = drop_parking_apology(result["answer"])
         return {"guide_reply": reply(result["answer"], kind="guide", evidence=rag.evidence_cards(result["evidence"]))}
     return {"guide_reply": reply(state.get("guide_fallback") or rag.NOT_FOUND_MESSAGE, kind="guide", evidence=[])}
 
@@ -233,8 +241,10 @@ def fetch_live(state):
             question = own_question(state, about_event=False)
             if state.get("guide_query"):  # 입장료처럼 이용 안내에서 답할 말은 빼고 물은 항목만 넘깁니다
                 question = f"{', '.join(task['topics']) or '가는 방법'} 정보를 알려 줘"
-            answer, access = core.feature_access(place["code"], place["name"], task["topics"], question)
-            return {"live_reply": reply(answer, kind="access", place_name=place["name"], access=access)}
+                if "주차" in task["topics"] and (hours := core.PARKING_TIME_PATTERN.search(state["question"])):
+                    question = f"{hours.group()} 주차하면 요금이 얼마야?"
+            answer, access, tools = core.feature_access(place["code"], place["name"], task["topics"], question)
+            return {"live_reply": reply(answer, kind="access", place_name=place["name"], access=access, tools=tools)}
         if len(selected) == 1:
             return {"citydata": core.get_citydata(place["code"])}
         comparison, rank_info, summaries = core.feature_2(selected, task["condition"])

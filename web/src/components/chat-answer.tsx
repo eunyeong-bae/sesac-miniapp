@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ask } from "@/lib/chat-store";
 import { hourText, LEVEL_COLOR } from "@/lib/format";
 import { placeCover, placePhotos } from "@/lib/place-art";
-import type { ChatReply, PlaceCard, RankedPlace, Source } from "@/lib/types";
+import type { ChatReply, PlaceCard, RankedPlace, Source, ToolUse } from "@/lib/types";
 import { AccessTopics } from "./access-info";
 import { EventList } from "./event-list";
 import { PhotoCredit } from "./photo-credit";
@@ -94,6 +94,26 @@ function Ranking({ places, rankedBy }: { places: RankedPlace[]; rankedBy: string
   );
 }
 
+/** 주차 요금 같은 계산 결과입니다. 금액은 모델이 쓴 글이 아니라 코드가 계산한 값입니다. */
+function ToolResult({ tool }: { tool: ToolUse }) {
+  return (
+    <section aria-label={tool.title} className={`${CARD} px-6 py-5`}>
+      <strong className="text-lg">
+        {tool.title}, {tool.condition}
+      </strong>
+      <dl className="mt-3 flex flex-col gap-3 text-base leading-normal">
+        {tool.rows.map((row) => (
+          <div key={row.name} className="grid grid-cols-[1fr_auto] gap-x-4">
+            <dt className="min-w-0 break-keep">{row.name}</dt>
+            <dd className="text-right font-bold">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-[13px] text-sub">{tool.note}</p>
+    </section>
+  );
+}
+
 type Props = {
   reply: ChatReply;
   today: string;
@@ -130,6 +150,8 @@ export function ChatAnswer({ reply, today, canPick, onSource }: Props) {
           ))}
         </AnswerText>
       </div>
+      {/* 이 기능을 넣기 전에 저장한 대화에는 tools가 없습니다. */}
+      {reply.tools?.map((tool) => <ToolResult key={tool.title + tool.condition} tool={tool} />)}
       {reply.place && <PlaceResult place={reply.place} />}
       {reply.access && (
         <div className={`${CARD} px-6 py-5 text-base`}>

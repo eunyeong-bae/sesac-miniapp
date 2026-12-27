@@ -46,6 +46,18 @@ def test_check_has_card_source_and_follow_ups(answer):
     assert "경복궁 입장료 얼마야?" in body.follow_ups and "지금 경복궁 가도 돼?" not in body.follow_ups
 
 
+def test_tool_result_is_shown_with_answer(answer):
+    record = {
+        "도구": "calculate_parking_fee", "제목": "주차 요금 계산", "조건": "2시간 주차", "참고": "참고",
+        "결과": [{"이름": "공영주차장", "값": "8,640원", "풀이": "기본 5분 360원 + 5분마다 360원 × 23번"}],
+    }
+    body, _ = answer({"text": "8,640원이에요.", "kind": "access", "place_name": "경복궁", "access": {"장소명": "경복궁", "주차": {}}, "tools": [record]})
+    tool = body.replies[0].tools[0]
+    assert (tool.title, tool.condition, tool.rows[0].value) == ("주차 요금 계산", "2시간 주차", "8,640원")
+    # 도구 이름과 계산 과정은 새 화면에 넘기지 않습니다.
+    assert "calculate_parking_fee" not in body.model_dump_json() and "23번" not in body.model_dump_json()
+
+
 def test_failed_reply_does_not_leak_details(answer):
     body, _ = answer({"text": "", "error": KeyError("비밀 주소")}, {"text": "", "error": CORE.SeoulAPIError("서울시 안내")})
     assert [reply.is_error for reply in body.replies] == [True, True]

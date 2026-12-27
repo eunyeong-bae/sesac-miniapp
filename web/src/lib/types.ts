@@ -112,6 +112,14 @@ export type PickTask = {
   chosen: Record<string, string>;
 };
 
+/** 답에 쓴 계산 결과입니다. */
+export type ToolUse = {
+  title: string;
+  condition: string;
+  rows: { name: string; value: string }[];
+  note: string;
+};
+
 export type ChatReply = {
   text: string;
   isError: boolean;
@@ -122,6 +130,7 @@ export type ChatReply = {
   events: CityEvent[];
   eventTotal: number;
   options: { name: string; places: Place[]; task: PickTask } | null;
+  tools: ToolUse[];
   sources: Source[];
 };
 

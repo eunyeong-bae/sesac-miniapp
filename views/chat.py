@@ -12,6 +12,7 @@ from views.common import (
     render_guide_evidence,
     render_metric_cards,
     render_rank_cards,
+    render_tool_results,
     weather_theme,
 )
 from styles import apply_weather_background, render_source_badge, render_weather_layer
@@ -90,6 +91,7 @@ def render_message(index, message, is_last):
             with st.expander("근거 데이터 보기"):
                 st.json(message["summaries"][0])
         elif message.get("kind") == "access":
+            render_tool_results(message.get("tools", []), key=f"-chat-{index}")
             render_access_cards(message["access"], key=f"-chat-{index}")
             with st.expander("근거 데이터 보기"):
                 st.json(message["access"])

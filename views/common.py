@@ -219,6 +219,16 @@ def render_access_cards(access, key=""):
                     st.caption("이 장소에는 제공되는 정보가 없어요.")
 
 
+def render_tool_results(tools, key=""):
+    """모델이 답을 쓰면서 부른 도구의 이름과 결과를 보여 줍니다."""
+    for index, item in enumerate(tools):
+        with st.container(border=True, key=f"glass-tool{key}-{index}"):
+            st.markdown(f"**🧮 {item['제목']} · {item['조건']}**")
+            for row in item["결과"]:
+                st.markdown(f"{row['이름']}: **{row['값']}**  \n{row['풀이']}")
+            st.caption(f"사용한 도구: `{item['도구']}` · {item['참고']}")
+
+
 def render_guide_evidence(evidence, key=""):
     """답에 쓴 안내 문서의 문단 번호와 글, 출처를 카드로 보여 줍니다."""
     for item in evidence:

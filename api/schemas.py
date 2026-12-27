@@ -200,6 +200,19 @@ class ChatOptions(Schema):
     task: PickTask
 
 
+class ToolRow(Schema):
+    name: str
+    value: str  # 8,640원 또는 계산할 수 없음
+
+
+class ToolUse(Schema):
+    """모델이 부른 도구의 결과입니다. 도구 이름과 계산 과정은 Streamlit 앱에서만 보여 주므로 넘기지 않습니다."""
+    title: str  # 주차 요금 계산
+    condition: str  # 2시간 주차
+    rows: list[ToolRow]
+    note: str
+
+
 class ChatReply(Schema):
     text: str
     is_error: bool = False
@@ -210,6 +223,7 @@ class ChatReply(Schema):
     events: list[CityEvent] = []
     event_total: int = 0
     options: ChatOptions | None = None
+    tools: list[ToolUse] = []
     sources: list[Source] = []
 
 

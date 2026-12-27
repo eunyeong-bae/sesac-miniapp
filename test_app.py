@@ -8,6 +8,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
+from langchain_core.messages import AIMessage
 
 import core
 import events
@@ -476,6 +477,17 @@ CHAT_CASES = [
     {"name": "오늘이 주말인 질문", "text": "오늘 주말인데 경복궁 가도 돼?", "action": "check", "places": ["경복궁"]},
     {"name": "묻지 않은 입장료", "text": "오늘 주말인데 경복궁 가도돼?", "action": "check", "places": ["경복궁"]},
     {"name": "주차 질문", "text": "경복궁 주차비 얼마야?", "action": "access", "places": ["경복궁"]},
+    {"name": "주차 시간을 말한 요금 질문", "text": "DDP에 2시간 주차하면 얼마야?", "action": "access", "places": ["DDP"]},
+    {
+        "name": "주차 시간만 바꿔 묻는 질문",
+        "before": [
+            {"role": "user", "text": "DDP에 2시간 주차하면 얼마야?"},
+            {"role": "assistant", "text": "DDP 주차장은 2시간에 9,600원입니다."},
+        ],
+        "text": "4시간은?",
+        "action": "access",
+        "places": ["DDP"],
+    },
     {"name": "장소 없는 주차 질문", "text": "주차돼?", "action": "reply"},
     {"name": "교통 질문", "text": "강남역 지금 길 막혀?", "action": "access", "places": ["강남역"]},
     {"name": "입장료 질문", "text": "경복궁 입장료 얼마야?", "action": "guide"},
@@ -542,6 +554,32 @@ def run_condition_case(case):
     return "예" if basis == case["basis"] else "아니요", f"고른 기준: {basis}"
 
 
+# 요금이 바뀌어도 판정이 흔들리지 않게 주차장 데이터를 정해 둡니다. total이 없으면 도구를 부르지 않아야 맞습니다.
+TOOL_CITYDATA = {
+    "PRK_STTS": [{"PRK_NM": "공영주차장", "PAY_YN": "Y", "RATES": "360", "TIME_RATES": "5", "ADD_RATES": "360", "ADD_TIME_RATES": "5", "CPCTY": "100"}],
+    "SUB_STTS": [{"SUB_STN_NM": "동대문역사문화공원", "SUB_STN_LINE": "2"}],
+}
+TOOL_CASES = [
+    {"text": "DDP에 2시간 주차하면 얼마야?", "topics": ["주차"], "total": "8,640원"},
+    {"text": "차 한 시간 반 세워 두면 만 원 넘어?", "topics": ["주차"], "total": "6,480원"},
+    {"text": "DDP 주차비 얼마야?", "topics": ["주차"]},
+    {"text": "DDP 지하철로 어떻게 가?", "topics": ["지하철"]},
+]
+
+
+def run_tool_case(case):
+    """모델이 필요할 때만 주차 요금 도구를 부르고, 돌려받은 금액을 답에 쓰는지 코드로 판정합니다."""
+    try:
+        with patch.object(core, "get_citydata", lambda code: TOOL_CITYDATA):
+            answer, _, records = core.feature_access("POI", "DDP(동대문디자인플라자)", case["topics"], case["text"])
+    except Exception as exception:
+        return "아니요", f"기능 오류: {type(exception).__name__}: {exception}"
+    totals = [row["값"] for record in records for row in record["결과"]]
+    total = case.get("total")
+    matched = totals == ([total] if total else []) and (total or "") in answer
+    return "예" if matched else "아니요", f"도구 결과: {totals or '부르지 않음'}, 답: {answer}"
+
+
 def run_chat_case(case):
     """챗봇 질문이 알맞은 기능과 장소로 연결되는지 코드로 판정합니다."""
     history = case.get("before", []) + [{"role": "user", "text": case["text"]}]
@@ -593,6 +631,51 @@ def run_guide_case(case):
         return "예" if answer is None else "아니요", f"답: {answer or '찾지 못함'}"
     matched = answer is not None and case["evidence"] in used and case["has"] in answer
     return "예" if matched else "아니요", f"근거: {used}, 답: {answer or '찾지 못함'}"
+
+
+def test_parking_fee_tool():
+    """요금 계산과, 도구 결과를 모델에 돌려주는 순서를 Solar 없이 확인합니다."""
+    lot = {"PRK_NM": "공영주차장", "PAY_YN": "Y", "RATES": "360", "TIME_RATES": "5", "ADD_RATES": "360", "ADD_TIME_RATES": "5"}
+    assert [core.parking_total(lot, minutes)[0] for minutes in (3, 5, 6, 120)] == [360, 360, 720, 8640]
+    museum = {**lot, "PRK_NM": "르웨스트", "RATES": "2000", "TIME_RATES": "30", "ADD_RATES": "1000", "ADD_TIME_RATES": "15"}
+    assert core.parking_total(museum, 180)[0] == 12000
+    assert core.parking_total({"PAY_YN": "N"}, 60)[0] == 0
+    # 모르는 요금은 지어내지 않습니다.
+    assert core.parking_total({**lot, "TIME_RATES": None}, 60)[0] is None and core.parking_total({**lot, "RATES": "0"}, 60)[0] is None
+    short = {**lot, "ADD_RATES": "0", "ADD_TIME_RATES": "0"}
+    assert core.parking_total(short, 5)[0] == 360 and core.parking_total(short, 6)[0] is None
+
+    fee = core.make_parking_fee_tool([lot, museum])
+    assert [row["값"] for row in fee.invoke({"minutes": 120})["결과"]] == ["8,640원", "8,000원"]
+    assert "주차장 목록" in fee.invoke({"minutes": 120, "parking_lot": "없는 곳"}) and "오류" in fee.invoke({"minutes": 0})
+
+    class FakeModel:
+        """정해 둔 답을 차례로 돌려주고, 받은 메시지를 기억합니다."""
+
+        def __init__(self, *responses):
+            self.responses, self.seen = list(responses), []
+
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            self.seen = list(messages)
+            return self.responses.pop(0)
+
+    def call(args, name=fee.name):
+        return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": str(args)}])
+
+    model = FakeModel(call({"minutes": 120, "parking_lot": "공영"}), call({"minutes": 120, "parking_lot": "르웨스트"}), AIMessage(content="답"))
+    answer, records = core.answer_with_tools(model, [], [fee])
+    assert answer == "답" and len(records) == 1 and len(records[0]["결과"]) == 2
+    assert "8,640원" in model.seen[1].content and "8,000원" in model.seen[3].content  # 도구 결과가 모델에 돌아갑니다
+    # 도구가 필요 없으면 기록이 없고, 잘못 부르면 멈추지 않고 모델에 알려 줍니다.
+    assert core.answer_with_tools(FakeModel(AIMessage(content="답")), [], [fee]) == ("답", [])
+    for wrong in (call({"minutes": "두 시간"}), call({"minutes": 60}, name="없는_도구")):
+        model = FakeModel(wrong, AIMessage(content="답"))
+        assert core.answer_with_tools(model, [], [fee]) == ("답", []) and "오류" in model.seen[1].content
+    # 도구만 계속 부르면 정한 횟수에서 멈춥니다.
+    assert core.answer_with_tools(FakeModel(*[call({"minutes": 60})] * core.MAX_TOOL_ROUNDS, AIMessage(content="끝")), [], [fee])[0] == "끝"
 
 
 def test_temperature_match():
@@ -890,6 +973,7 @@ def main():
     test_palace_visit_time()
     test_find_places()
     test_summarize_access()
+    test_parking_fee_tool()
     test_temperature_match()
     test_asked_guide_query()
     test_focus_on_question()
@@ -940,6 +1024,9 @@ def main():
     for index, case in enumerate(GUIDE_CASES, start=1):
         verdict, reason = run_guide_case(case)
         rows.append((f"안내 {index}", case["text"], verdict, reason))
+    for index, case in enumerate(TOOL_CASES, start=1):
+        verdict, reason = run_tool_case(case)
+        rows.append((f"도구 {index}", case["text"], verdict, reason))
     for index, case in enumerate(CONDITION_CASES, start=1):
         verdict, reason = run_condition_case(case)
         rows.append((f"조건 {index}", case["text"], verdict, reason))

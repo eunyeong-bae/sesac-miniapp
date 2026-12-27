@@ -18,6 +18,8 @@ from schemas import (
     PlaceCard,
     RankedPlace,
     Source,
+    ToolRow,
+    ToolUse,
 )
 
 logger = logging.getLogger(__name__)
@@ -130,6 +132,13 @@ def build_ranking(reply, by_name):
     return ranking, rank_info[0]["순위 기준"] if has_rank else None
 
 
+def build_tool(record):
+    return ToolUse(
+        title=record["제목"], condition=record["조건"], note=record["참고"],
+        rows=[ToolRow(name=row["이름"], value=row["값"]) for row in record["결과"]],
+    )
+
+
 def build_reply(reply, by_name):
     if reply.get("error"):
         return ChatReply(text=error_text(reply["error"]), is_error=True)
@@ -147,6 +156,7 @@ def build_reply(reply, by_name):
             **_place(by_name[reply["place_name"]]), **build_access(reply["access"]), topics=topics
         )
         answer.sources = [access_source(reply["place_name"], topics)]
+        answer.tools = [build_tool(record) for record in reply.get("tools", [])]
     elif kind == "guide":
         answer.sources = guide_sources(reply["evidence"])
     elif kind == "compare":
