@@ -1205,6 +1205,18 @@ def test_bukchon_comparison():
                 assert "레드존을 관광할 수 없어요" in reply["text"]
 
 
+def test_mixed_access_questions():
+    for live in ("주차돼?", "따릉이 있어?", "지하철역은?", "도로 상황 어때?", "2시간 주차하면 얼마야?"):
+        for question in (f"국립중앙박물관 {live} 음식 먹어도 돼?", f"국립중앙박물관 음식 먹어도 돼? {live}"):
+            guide, real = wiki_tool.split_live_question(question)
+            assert "음식" in guide and live not in guide
+            assert live in real and "음식" not in real and "국립중앙박물관" in real
+            history = [{"role": "user", "text": question}]
+            assert wiki_tool.wiki_question(history, [], guide) == guide
+            assert wiki_tool.wiki_question(history, [], real) is None
+    assert wiki_tool.split_live_question("국립중앙박물관 2시간 주차하면 얼마야?") is None
+
+
 def test_wiki_tool():
     def call(titles):
         return wiki_tool.read_wiki.invoke({"titles": titles})
@@ -1387,6 +1399,19 @@ def museum_chat_rows():
         yield name, question, "예" if ok else "아니요", answer
 
 
+def mixed_parking_row():
+    question = "국립중앙박물관 주차돼? 음식 먹어도 돼?"
+    history = [{"role": "user", "text": question}]
+    replies = chat_graph.invoke({"question": question, "history": history, "places": core.load_places()})["replies"]
+    ok = [r.get("kind") for r in replies] == ["wiki", "access"]
+    if ok:
+        wiki, access = replies
+        ok = (wiki.get("wiki") and any(doc["filename"] == "음식.md" for doc in wiki["wiki"]["documents"])
+              and re.search(r"음식.*(?:없|금지|안 돼|불가|안 되)", wiki["text"])
+              and "주차" in access["text"] and not re.search("음식|섭취|반입", access["text"]))
+    return "주차와 규칙", question, "예" if ok else "아니요", " / ".join(r["text"] for r in replies)
+
+
 def main():
     load_dotenv(".env", override=True)
     test_find_mismatches()
@@ -1412,6 +1437,7 @@ def main():
     test_events()
     test_chat_graph()
     test_wiki_tool()
+    test_mixed_access_questions()
     test_bukchon_hours()
     test_bukchon_comparison()
     places = load_place_map()
@@ -1467,6 +1493,7 @@ def main():
     rows.extend(wiki_chat_rows())
     rows.extend(wiki_revision_rows())
     rows.extend(museum_chat_rows())
+    rows.append(mixed_parking_row())
     table = [
         "| 번호 | 입력 | 판단 | 근거 |",
         "|---|---|---|---|",

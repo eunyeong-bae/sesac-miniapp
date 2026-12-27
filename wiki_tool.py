@@ -180,12 +180,19 @@ def inherit_topic(history, places):
     return question
 
 
+def live_topic(text):
+    """위키와 분리할 실시간 주제입니다. 자전거도로 같은 규칙 표현은 도로 상황과 구분합니다."""
+    return any(pattern.search(text) for pattern in (
+        core.CROWD_PATTERN, core.WEATHER_PATTERN, core.LIVE_ACCESS_PATTERN, core.ACCESS_WORD_PATTERN,
+    )) or bool(re.search(r"(?<!자전거)도로(?:가|는|에|\s|상황|교통|정체|어때|[?!.]|$)", text))
+
+
 def split_live_question(question):
     """같은 장소의 실시간 질문과 이용 안내가 각각 독립된 문장일 때 나눕니다."""
     parts = re.split(r"(?<=[?!.])\s*|,\s*|(?:그리고|또한)\s*", question)
     live, guide = [], []
     for part in filter(str.strip, parts):
-        if core.CROWD_PATTERN.search(part) or core.WEATHER_PATTERN.search(part):
+        if live_topic(part):
             live.append(part)
         else:
             guide.append(part)
@@ -208,9 +215,7 @@ def wiki_question(history, places, question=None):
         return None
     question = question or inherit_topic(history, places)
     text = re.sub(r"\s+", "", question)
-    if any(pattern.search(question) for pattern in (
-        core.CROWD_PATTERN, core.WEATHER_PATTERN, core.DISTANCE_PATTERN, core.ACCESS_WORD_PATTERN,
-    )) or re.search(r"주차|따릉이|행사|축제|공연|콘서트|전시회|전시추천|전시(?:중|해|있)|무슨전시|거리|실시간|추천(?:방문)?시간|지금가기", text):
+    if live_topic(question) or core.DISTANCE_PATTERN.search(question) or re.search(r"주차|행사|축제|공연|콘서트|전시회|전시추천|전시(?:중|해|있)|무슨전시|거리|실시간|추천(?:방문)?시간|지금가기", text):
         return None
     rule = RULE.search(text)
     if not rule and re.search(r"가면좋|가기좋|언제가면|시간추천|추천해|추천할|언제가좋", text):
