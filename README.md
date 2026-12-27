@@ -206,6 +206,31 @@ flowchart LR
 - 도구를 두고 모델과 내 코드가 각각 하는 일은 무엇입니까? 도구를 부르고 결과를 모델에 돌려주는 코드는 어디에 있습니까?
 - 답: 모델이 하는 일은 총 주차 요금을 계산할 때 필요한 도구를 고르고, 그 도구에 어떤 값(몇 분, 어느 주차장)을 넣을지 정하는 것입니다. 내 코드가 하는 일은 모델이 정한 값을 받아 총 주차 요금을 계산하고, 그 결과를 모델에 돌려주는 것입니다. 모델은 돌려받은 금액으로 답을 씁니다. `create_agent`를 쓰지 않고 `core.py`의 `answer_with_tools`에 직접 만든 반복문이 있습니다. 806행에서 도구를 모델에 알려 주고, 810행에서 모델이 고른 도구를 받아, 816행에서 실행하고, 821행에서 결과를 `ToolMessage`로 모델에 돌려줍니다. 모델이 도구를 더 부르지 않으면 답을 내고 끝냅니다. 주 기능에서는 1008행이 이 함수를 부릅니다.
 
+## 심화: LLM Wiki 연결
+
+**도구 이름**은 `read_wiki`입니다. [목차](wiki/index.md)의 제목과 한 줄 설명을 보고 모델이 질문에 맞는 문서를 고릅니다. [도구](wiki_tool.py)는 목차에 있는 제목을 한 번에 1~6개 받아 파일 이름과 본문을 반환합니다. [기존 도구 실행 코드](core.py)의 `answer_with_tools`가 결과를 모델에 전달합니다.
+
+국립중앙박물관·어린이박물관·서울대공원·북촌한옥마을의 이용 안내와 여러 장소의 음식, 반려동물, 돗자리와 텐트, 촬영, 흡연, 자전거 규칙을 물어볼 수 있습니다. 위키를 읽은 답 아래에는 사용한 도구, 파일 이름, 공식 출처 링크와 확인한 날이 표시됩니다. 대화 화면과 플로팅 대화창에서 같은 정보를 볼 수 있습니다.
+
+### 질문별 확인 결과
+
+실제 대화 그래프에서 각 질문을 5회씩 실행했습니다. 마지막 질문은 첫 번째 질문의 답을 받은 뒤에 이어서 물었습니다. 나머지 질문은 새 대화에서 확인했습니다.
+
+| 질문 | 위키 도구 | 원문과 대조한 답 또는 처리 방식 | 통과 |
+| --- | --- | --- | --- |
+| 국립중앙박물관에 음식 가져가도 돼? | `read_wiki` | [음식](wiki/규칙/음식.md) · 음식물 반입 금지 | 5/5 |
+| 서울대공원에 강아지 데려가도 돼? | `read_wiki` | [반려동물](wiki/규칙/반려동물.md) · 공원은 줄 착용과 배설물 처리 조건으로 가능. 동물원과 테마가든은 안내견만 예외 | 5/5 |
+| 돗자리 펴도 되는 곳은 어디야? | `read_wiki` | [돗자리와 텐트](wiki/규칙/돗자리와_텐트.md) · 한강공원은 언제든 가능, 고궁은 반입 금지, 서울대공원은 사용 여부 미확인 | 5/5 |
+| 북촌한옥마을 저녁 7시에 구경 가도 돼? | `read_wiki` | [북촌한옥마을](wiki/장소/북촌한옥마을.md) · 북촌로11길 일대 레드존 관광은 10:00~17:00에만 가능해 저녁 7시에는 불가 | 5/5 |
+| 경복궁 입장료 얼마야? | 미사용 | 기존 고궁 안내와 요금 계산으로 일반 입장료 3,000원 안내 | 5/5 |
+| 강남역 지금 사람 많아? | 미사용 | 서울시 실시간 혼잡도와 판단 이유 안내 | 5/5 |
+| 국립중앙박물관 입장료 얼마야? | `read_wiki` | [입장료](wiki/요금/국립중앙박물관_입장료.md) · 상설전시관 무료, 유료 특별전시는 별도 관람권 필요 | 5/5 |
+| 그럼 강아지는? | `read_wiki` | [반려동물](wiki/규칙/반려동물.md) · 앞에서 말한 국립중앙박물관 기준으로 반려동물 입장 금지와 안내견 예외 안내 | 5/5 |
+
+답에 나온 금액은 읽은 문서에서, 시각은 문서와 질문에서 확인합니다. 예를 들어 오전 10시, 10시, 10:00을 같은 시각으로 처리합니다. 근거 없는 값이 들어간 문장은 빼고, 근거가 남지 않으면 답을 찾지 못했다고 알립니다.
+
+기존 RAG 평가는 고궁·한강공원 안내 문서만 대상으로 합니다. 국립중앙박물관 입장료는 이 평가에서는 계속 검색 범위 밖이며 실제 챗봇에서는 위키로 답합니다. [변경 전](eval/results/wiki-before.json)과 [변경 후](eval/results/wiki-after.json) 모두 28문항의 분류·검색 성공·근거·결론·거절 점수는 각각 1.00, 검색 순위 점수(MRR)는 0.848이었습니다.
+
 ## 프롬프트와 수정 이력
 
 Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENTS.md 의 README 자동 기록 규칙).
@@ -379,5 +404,7 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-27 | 도구가 불린 화면 캡처를 과제 칸에 넣기 | README.md, images/tool-parking-fee.png | 배포된 Streamlit 앱에서 찍은 주차 요금 계산 화면을 추가함 |
 | 2026-12-27 | 입장 마감까지 남은 시간, 고궁 요금, 장소 사이 거리 도구를 차례로 만들기 | core.py, rag.py, chat_graph.py, views/chat.py, api/chat.py, api/schemas.py, api/test_chat.py, web/src/lib/types.ts, test_app.py, test_log.md, README.md, CLAUDE.md | "지금 가면 얼마나 볼 수 있어?", "어른 2명, 7살 아이 1명이면 얼마야?", "경복궁에서 북촌 멀어?"에 코드가 계산한 값으로 답함. DDP 주차 요금이 한 곳만 나오던 문제도 고치고, 핵심 개념의 행 번호를 지금 코드에 맞춤 |
 | 2026-12-27 | 큰 모니터에서 배너 양옆의 다음 배너가 길게 보이는 것 막기 | web/src/components/event-banner.tsx | 배너를 자르는 틀을 본문 너비(1200px)로 제한해 배너 하나만 보이게 함. 넘어갈 때 양 끝은 부드럽게 흐려짐 |
+| 2026-12-27 | 대화로 물어보기에 LLM Wiki 연결, 이어진 질문과 금액·시각 검증, 북촌 레드존 추천 기준 통일 | wiki_tool.py, wiki/ (복사본), chat_graph.py, core.py, views/chat.py, views/common.py, views/place_detail.py, api/build.py, api/chat.py, api/places.py, api/schemas.py, api/test_chat.py, web/src/lib/types.ts, web/src/lib/home.ts, web/src/components/chat-answer.tsx, web/src/components/visit-card.tsx, web/src/components/card-section.tsx, web/src/components/home-map.tsx, .gitignore, test_app.py, test_log.md, eval/results/wiki-before.json, eval/results/wiki-after.json, README.md, CLAUDE.md | 목차에서 문서를 읽는 read_wiki와 출처 표시를 연결하고, 8개 대화 사례와 기존 RAG 점수, API 및 화면을 확인함 |
+| 2026-12-27 | 북촌 비교 총평과 이어진 질문, 혼합 질문, 규칙 비교 및 안내 문구 수정 | core.py, chat_graph.py, wiki_tool.py, rag.py, views/chat.py, web/src/components/conversation.tsx, test_app.py, test_log.md, eval/results/wiki-review.json, README.md | 북촌 순위를 유지하고 제한 시간의 추천을 막음. 장소만 바꾸면 주제를 이어받고 혼잡도와 이용 안내는 함께 답함. 비교할 규칙 문서만 읽도록 제한하고 지원 장소 안내를 갱신함. 14시·19시 비교를 확인하고 대화 5종을 각각 5회 시험함 |
 
 </details>
