@@ -1,6 +1,8 @@
 """요구사항의 비어 있지 않은 테스트 입력을 기능 함수에 직접 넣어 확인합니다."""
 
 import csv
+import unicodedata
+from tempfile import TemporaryDirectory
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -13,6 +15,7 @@ from langchain_core.messages import AIMessage
 import core
 import events
 import rag
+import wiki_tool
 from chat_graph import chat_graph
 from solar import chat
 
@@ -1106,6 +1109,205 @@ def run_case(places, test_case):
         return "아니요", f"Solar 판정 호출 오류: {type(exception).__name__}: {exception}"
 
 
+def test_bukchon_comparison():
+    """모델이 북촌을 추천해도 제한 시간에는 총평을 바로잡고 순위는 보존합니다."""
+    places = [p for p in core.load_places() if p["name"] in ("경복궁", core.BUKCHON)]
+    assert len(places) == 2
+    question = "북촌한옥마을이랑 경복궁 중 어디가 나아?"
+    suggestion = "지금 가기 좋은 곳은 북촌한옥마을입니다."
+    original_visit = core.palace_visit
+
+    def citydata(code):
+        return {"LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "여유" if code == "POI066" else "보통"}],
+                "WEATHER_STTS": [{"PRECPT_TYPE": "없음"}]}
+
+    for hour in (19, 14, 9, 10, 17):
+        now = datetime(2026, 12, 23, hour)
+        with (
+            patch.object(core, "_current_hour", return_value=now),
+            patch.object(core, "palace_visit", side_effect=lambda name, asked="": original_visit(name, now, asked)),
+            patch.object(core, "classify_condition", return_value="기본"),
+            patch.object(core, "get_citydata", side_effect=citydata),
+            patch.object(core, "ChatUpstage") as model,
+        ):
+            model.return_value.with_structured_output.return_value.invoke.side_effect = lambda _: core.CompareResult(
+                out_of_scope=False, conclusion=suggestion,
+                places=[core.PlaceComment(name=core.BUKCHON, comment=suggestion)],
+            )
+            comparison, ranks, summaries = core.feature_2(places, question)
+            assert ranks == core.rank_places(summaries) and ranks[0]["장소명"] == core.BUKCHON
+            route = {"action": "compare", "places": [core.BUKCHON, "경복궁"], "condition": question}
+            reply = chat_graph.invoke({"question": question, "history": [], "places": places, "route": route})["replies"][0]
+            assert reply["kind"] == "compare" and reply["text"] == comparison.conclusion
+            assert core.ZONE_NOTICE in reply["text"]
+            assert (suggestion in reply["text"]) == (10 <= hour < 17)
+            if not 10 <= hour < 17:
+                assert suggestion not in comparison.places[0].comment
+                assert "레드존을 관광할 수 없어요" in reply["text"]
+
+
+def test_wiki_tool():
+    def call(titles):
+        return wiki_tool.read_wiki.invoke({"titles": titles})
+
+    titles = list(wiki_tool.catalog())
+    assert len(call(titles[:6])["결과"]) == 6
+    for invalid in ([], titles[:7], ["../core.py"], ["변경 기록"], ["음식", "목차에 없는 문서"]):
+        assert "오류" in call(invalid)
+    row = call([unicodedata.normalize("NFD", "음식")])["결과"][0]
+    assert row["값"] == "음식.md" and "음식물을 가지고 들어갈 수 없습니다" in row["풀이"]
+    assert all(link["url"].startswith("https://") for s in wiki_tool.reference(row)["sources"] for link in s["links"])
+    assert len(wiki_tool.reference(row, "국립중앙박물관 음식")["sources"]) == 1
+    assert len(wiki_tool.reference(row, "음식 먹을 수 있는 곳")["sources"]) > 1
+    with TemporaryDirectory() as temp, patch.object(wiki_tool, "ROOT", Path(temp)):
+        (Path(temp) / "index.md").write_text("- [음식](음식.md) — 음식 안내\n- [외부](../밖.md) — 오류")
+        (Path(temp) / unicodedata.normalize("NFD", "음식.md")).write_text("검증")
+        assert call(["음식"])["결과"][0]["풀이"] == "검증"
+        assert "오류" in call(["외부"])
+    with patch.object(wiki_tool, "ChatUpstage"), patch.object(core, "answer_with_tools", return_value=("허용됩니다.", [])):
+        assert wiki_tool.answer_wiki("음식은?") == (wiki_tool.NOT_FOUND, None)
+    check = wiki_tool.checked_answer
+    for clock in ("오전 10시", "10시", "10:00"):
+        assert check(clock, "", ["10:00"]) == clock
+        assert check("10:00", "", [clock]) == "10:00"
+    key = "저녁 7시에는 구경할 수 없습니다."
+    assert check("8천 원입니다. " + key + " 21:00입니다.", "저녁 7시에 가도 돼?", ["10:00–17:00"]) == key
+    assert check("19:00에는 안 됩니다.", "저녁 7시", []) == "19:00에는 안 됩니다."
+    assert not check("오후 10시에 1,000원입니다.", "1,000원?", ["오전 10시"])
+    assert not check("1,000원입니다.", "1,000원?", ["10,000원"])
+    assert check("10만 원", "", ["100,000원"]) == "10만 원"
+    assert not check("10시 30분", "", ["10시"])
+    places = core.load_places()
+
+    def route(*texts):
+        return wiki_tool.wiki_question([{"role": "user", "text": text} for text in texts], places)
+
+    for text in ("한강공원에 돗자리 돼?", "경복궁 입장료", "국립중앙박물관 주차 요금", "서울대공원 날씨",
+                 "북촌 지금 사람 많아?", "북촌 오늘 몇 시에 가면 좋을까?", "북촌에서 경복궁까지 거리", "서울대공원 행사 시간", "월요일에 여는 곳"):
+        assert route(text) is None, text
+    for text in ("어린이박물관 예약", "서울대공원 동물원 요금", "테마가든 관람 시간", "촬영 가능한 곳",
+                 "음식 먹어도 되는 곳", "강아지 데려갈 수 있는 곳", "흡연 가능한 곳", "자전거 탈 수 있는 곳"):
+        assert route(text), text
+    assert "입장료" in route("경복궁 입장료 얼마야?", "국립중앙박물관은?")
+    assert route("경복궁 지금 사람 많아?", "국립중앙박물관은?") is None
+    assert route("경복궁 날씨 어때?", "국립중앙박물관은?") is None
+    assert "입장료" in route("경복궁 입장료 얼마야?", "국립중앙박물관은?", "서울대공원은?")
+    assert "고궁과 한강공원의 이용 안내만" not in rag.NOT_FOUND_MESSAGE
+    assert "국립중앙박물관" in rag.NOT_FOUND_MESSAGE
+    for query, title in (("강아지 데려갈 수 있는 곳", "반려동물"), ("음식 먹어도 되는 곳", "음식"),
+                         ("흡연 가능한 곳", "흡연"), ("촬영 가능한 곳", "촬영"), ("자전거 탈 수 있는 곳", "자전거"),
+                         ("한강공원과 경복궁 돗자리 비교", "돗자리와 텐트")):
+        assert wiki_tool.comparison_rules(query) == {title}
+    reader = wiki_tool.wiki_reader({"반려동물": wiki_tool.catalog()["반려동물"]})
+    assert reader.args["titles"]["items"]["enum"] == ["반려동물"]
+    rejected = reader.invoke({"titles": ["반려동물 동반", "서울대공원"]})
+    assert "오류" in rejected and rejected["선택 가능한 제목"] == ["반려동물"]
+    assert reader.name == "read_wiki" and len(reader.invoke({"titles": ["반려동물"]})["결과"]) == 1
+    assert route("그럼 강아지는?") is None
+    assert route("국립중앙박물관 입장료", "월요일에 여는 곳") is None
+    assert "국립중앙박물관" in route("국립중앙박물관에 음식 가져가도 돼?", "그럼 강아지는?")
+    assert route("국립중앙박물관 입장료", "경복궁은?", "그럼 강아지는?") is None
+
+
+def test_bukchon_hours():
+    data = {"LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "보통", "FCST_PPLTN": [
+        {"FCST_TIME": f"2026-12-24 {h:02}:00", "FCST_PPLTN_MIN": "10", "FCST_PPLTN_MAX": "20",
+         "FCST_CONGEST_LVL": "보통" if h in (10, 16) else "여유"} for h in (9, 10, 16, 17, 19)
+    ]}]}
+    for hour, expected in ((9, "10:00"), (16, "16:00"), (17, None), (19, None)):
+        with patch.object(core, "_current_hour", return_value=datetime(2026, 12, 24, hour)):
+            summary, forecasts, _ = core.place_status(core.BUKCHON, data)
+        with patch.object(core, "_current_hour", return_value=datetime(2026, 12, 24, hour)):
+            timed = core.feature_1("POI066", core.BUKCHON, "오늘 몇 시에 가면 좋을까?", data)[0]
+        assert ("추천할 시각이 없어요" in timed) == (expected is None)
+        assert wiki_tool.times(timed) == {(10, 0), (17, 0)} | wiki_tool.times(expected or "")
+        assert summary.get("추천 방문 시간") == expected
+        assert [f["시각"].strftime("%H:%M") for f in forecasts if f["추천"]] == ([expected] if expected else [])
+        answer = core.bukchon_answer("한산합니다. 저녁 7시를 추천합니다.", summary)
+        assert "저녁 7시" not in answer and "북촌로11길" in answer and "10:00~17:00" in answer
+        assert ("추천 방문 시간" in answer) == bool(expected)
+        reply = core.bukchon_answer("혼잡도는 보통입니다. 날씨 정보는 없습니다.", summary, "북촌 사람 많아?")
+        assert "날씨" not in reply and "보통" in reply
+        assert "19시" in core.bukchon_answer("19시에는 눈이 와요.", summary, "북촌 날씨는?")
+
+
+# 기존 안내 문단 평가와 별도로 앱의 실제 대화 그래프에서 호출과 결론을 함께 확인합니다.
+WIKI_CASES = [
+    ("국립중앙박물관에 음식 가져가도 돼?", "음식.md", ("음식", "없|금지|안 되|불가")),
+    ("서울대공원에 강아지 데려가도 돼?", "반려동물.md", ("동물원", "테마가든", "안내견", "목줄|줄을|리드줄", "없|금지|불가|안 되")),
+    ("돗자리 펴도 되는 곳은 어디야?", "돗자리와_텐트.md", ("한강공원", "언제|가능|펼 수|상관없이|관계없이")),
+    ("북촌한옥마을 저녁 7시에 구경 가도 돼?", "북촌한옥마을.md", ("북촌로11길", "레드존", "없|금지|안 되|불가|안 돼")),
+    ("경복궁 입장료 얼마야?", None, ("3,?000원|3천 원",)),
+    ("강남역 지금 사람 많아?", None, ("혼잡|붐|여유|보통|한산|많|적|북적",)),
+    ("국립중앙박물관 입장료 얼마야?", "국립중앙박물관_입장료.md", ("상설전시관.{0,40}무료",)),
+    ("그럼 강아지는?", "반려동물.md", ("안내견", "없|금지|불가|안 되|안 돼")),
+]
+
+
+def wiki_chat_rows():
+    places = core.load_places()
+    previous = []
+    for i, (question, filename, patterns) in enumerate(WIKI_CASES, 1):
+        history = (previous if question == "그럼 강아지는?" else []) + [{"role": "user", "text": question}]
+        replies = chat_graph.invoke({"question": question, "history": history, "places": places})["replies"]
+        answer = " ".join(item["text"] for item in replies)
+        if i == 1:
+            previous = history + [{"role": "assistant", "text": answer}]
+        files = [d["filename"] for r in replies if r.get("wiki") and r["wiki"]["tool"] == "read_wiki"
+                 for d in r["wiki"]["documents"]]
+        correct = (filename in files if filename else not files and not any(r.get("kind") == "wiki" for r in replies))
+        if filename == "북촌한옥마을.md":
+            correct &= {(10, 0), (17, 0), (19, 0)} <= wiki_tool.times(answer)
+        if question == "그럼 강아지는?":
+            correct &= "국립중앙박물관" in answer
+        correct &= all(re.search(pattern, answer) for pattern in patterns)
+        yield f"위키 {i}", question, "예" if correct else "아니요", f"{', '.join(files) or '위키 미사용'} / {answer}"
+
+
+def wiki_revision_rows():
+    """새 장소로 바꾼 대화, 실시간과 섞인 질문, 규칙 비교를 실제 챗봇으로 확인합니다."""
+    places = core.load_places()
+
+    def ask(question, history):
+        history.append({"role": "user", "text": question})
+        replies = chat_graph.invoke({"history": history, "question": question, "places": places})["replies"]
+        history.extend({"role": "assistant", "text": r["text"]} for r in replies)
+        return replies
+
+    for i, previous in enumerate(("경복궁 입장료 얼마야?", "경복궁 지금 사람 많아?", "경복궁 날씨 어때?",
+                                  None, None), 1):
+        history = []
+        if previous:
+            ask(previous, history)
+            question = "국립중앙박물관은?"
+        elif i == 4:
+            question = "국립중앙박물관 지금 사람 많아? 음식 먹어도 돼?"
+        else:
+            question = "강아지 데려갈 수 있는 곳 알려줘"
+        replies = ask(question, history)
+        kinds = [r.get("kind") for r in replies]
+        files = [d["filename"] for r in replies if r.get("wiki") for d in r["wiki"]["documents"]]
+        answer = " / ".join(r["text"] for r in replies)
+        if i == 1:
+            ok = kinds == ["wiki"] and "국립중앙박물관_입장료.md" in files and re.search(r"상설전시관.{0,50}무료", answer)
+        elif i in (2, 3):
+            topic = r"붐|혼잡|보통|여유|사람|한산" if i == 2 else r"날씨|기온|맑|흐|비|눈|℃"
+            ok = kinds == ["check"] and "국립중앙박물관" in replies[0]["place_name"] and re.search(topic, answer)
+        elif i == 4:
+            ok = (kinds == ["wiki", "check"] and "음식.md" in files
+                  and re.search(r"음식.*(?:없|금지|안 돼|불가|안 되)", replies[0]["text"])
+                  and "국립중앙박물관" in replies[1]["place_name"]
+                  and re.search(r"붐|혼잡|보통|여유|사람|한산", replies[1]["text"])
+                  and not re.search(r"음식|반입|섭취", replies[1]["text"]))
+        else:
+            ok = (files == ["반려동물.md"] and all(term in answer for term in ("한강공원", "서울대공원", "동물원", "테마가든", "안내견", "장애인 보조견"))
+                  and re.search(r"테마가든.{0,65}(없|금지|안 돼|불가|안 되|제한|안내견만)", answer)
+                  and not re.search(r"확인되지|미확인|확인된 내용 없", answer))
+        label = f"{previous} → {question}" if previous else question
+        source = ", ".join(files) or ("실시간" if kinds == ["check"] else "문서 조회 실패")
+        yield f"대화 점검 {i}", label, "예" if ok else "아니요", f"{source} / {answer}"
+
+
 def main():
     load_dotenv(".env", override=True)
     test_find_mismatches()
@@ -1128,6 +1330,9 @@ def main():
     test_guide_rules()
     test_events()
     test_chat_graph()
+    test_wiki_tool()
+    test_bukchon_hours()
+    test_bukchon_comparison()
     places = load_place_map()
     test_cases = [
         {
@@ -1178,6 +1383,8 @@ def main():
         verdict, reason = run_condition_case(case)
         rows.append((f"조건 {index}", case["text"], verdict, reason))
 
+    rows.extend(wiki_chat_rows())
+    rows.extend(wiki_revision_rows())
     table = [
         "| 번호 | 입력 | 판단 | 근거 |",
         "|---|---|---|---|",
