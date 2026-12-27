@@ -9,15 +9,31 @@ import re
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from langchain_core.documents import Document
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.tools import tool
 from langchain_postgres import PGEngine, PGVectorStore
 from langchain_upstage import ChatUpstage, UpstageEmbeddings
 from pydantic import BaseModel, Field
 
-from core import CLOSED_WEEKDAY, MAX_TOKENS, MODEL, WEEKDAYS
+from core import (
+    CLOSE_AFTER_ENTRY,
+    CLOSED_WEEKDAY,
+    FUTURE_DAY_PATTERN,
+    GUIDED_WEEKDAYS,
+    MAX_TOKENS,
+    MODEL,
+    PALACE_LAST_ENTRY,
+    PALACE_OPEN,
+    TIME_LEFT_PATTERN,
+    TODAY_PATTERN,
+    WEEKDAYS,
+    answer_with_tools,
+    minutes_text,
+)
 
 TABLE = "outing_chunks"
 EMBEDDING_MODEL = "solar-embedding-2"
@@ -46,6 +62,9 @@ GUIDES = {
 
 # 요일과 나이 비교는 Solar가 자주 틀려서 코드로 계산합니다. guide_palace.txt의 쉬는 날과 요금을 고치면 여기와 core.py의 CLOSED_WEEKDAY도 고칩니다.
 PALACE_NAMES = ("경복궁", "창덕궁", "창경궁", "덕수궁", "종묘")
+PalaceName = Literal["경복궁", "창덕궁", "창경궁", "덕수궁", "종묘"]
+CLOSED_DAY_PARAGRAPH, JONGMYO_PARAGRAPH = 1, 6
+HOURS_PARAGRAPH = {"경복궁": 2, "창덕궁": 3, "창경궁": 4, "덕수궁": 4, "종묘": JONGMYO_PARAGRAPH}  # 관람 시간을 설명하는 문단
 FREE_MAX_AGE = {"내국인": 24, "외국인": 18}
 FREE_MIN_AGE = 65
 FREE_ENTRY_PARAGRAPH = 10  # guide_palace.txt에서 무료 대상을 설명하는 문단 번호
@@ -99,6 +118,19 @@ REWRITE_SYSTEM_PROMPT = """[역할]
 - 풀어 쓴 뜻과 가까운 주제가 목록에 있으면, 장소는 그대로 두고 그 주제에 나오는 말로 검색 문장을 바꿔 씁니다.
 - 다른 장소(박물관, 서울숲 등)나 목록에 없는 주제(맛집, 행사, 역사 등)를 물으면 has_topic을 false로 합니다.
 - 질문에 없는 장소나 조건을 보태지 않습니다."""
+
+
+GUIDE_TOOL_PROMPT = """[역할]
+당신은 서울 고궁의 관람 시간을 묻는 질문에 도구로 계산해 답하는 도우미입니다.
+
+[할 일]
+- 질문에 맞는 도구를 쓰고, 도구가 돌려준 값만 근거로 답합니다. 직접 계산하지 않습니다.
+- 묻는 것에 먼저 답합니다. 얼마나 볼 수 있는지 물으면 문을 닫을 때까지 남은 시간으로 답하고, 입장 마감도 알려 줍니다.
+- 지금 들어갈 수 없다는 결과가 나오면 그 까닭을 먼저 말합니다.
+- 질문에 없는 내용(날씨, 혼잡도, 요금, 주차)은 말하지 않습니다.
+
+[출력 형식]
+- 제목과 목록 없이 친근한 한국어 한두 문장으로 씁니다."""
 
 
 class GuideSearchError(Exception):
@@ -337,15 +369,105 @@ def answer_from_chunks(question, documents, now=None):
     return remove_unknown_amounts(result.answer, f"{question}\n{context}"), [documents[number - 1] for number in numbers]
 
 
+def make_time_left_tool(now):
+    """지금 시각(now)을 기준으로 고궁의 남은 시간을 계산하는 도구를 만듭니다. 시각과 요일은 모델이 넘기지 않습니다."""
+    now = now.replace(second=0, microsecond=0)  # 화면에 보이는 시각과 계산이 1분 어긋나지 않게 합니다
+
+    @tool
+    def palace_time_left(palace: PalaceName, arrive_at: str = "") -> dict:
+        """고궁의 입장 마감과 문 닫는 시각까지 오늘 얼마나 남았는지 계산합니다. "지금 가면 얼마나 볼 수 있어?", "마감까지 얼마나 남았어?" 같은 질문에 씁니다.
+
+        palace는 사용자가 말한 궁 이름입니다. 여러 곳을 물으면 궁마다 한 번씩 부릅니다.
+        arrive_at은 사용자가 말한 도착 시각입니다. 24시간제로 씁니다. 예: 오후 3시면 15:00. 지금을 묻거나 시각을 말하지 않았으면 비웁니다.
+        """
+        start = now
+        if arrive_at.strip():
+            try:
+                start = datetime.combine(now, datetime.strptime(arrive_at.strip(), "%H:%M").time())
+            except ValueError:
+                return {"오류": "arrive_at은 15:00처럼 24시간제로 씁니다."}
+            if start.time() < PALACE_OPEN:
+                return {"오류": f"고궁은 {PALACE_OPEN:%H:%M}에 엽니다. 오후 시각을 물었으면 24시간제로 바꿔 다시 부릅니다."}
+        weekday = WEEKDAYS[now.weekday()]
+        condition = f"{palace}, {start:%H:%M} 기준"
+        note = "공휴일이나 날씨에 따라 관람 시간이 달라질 수 있어요."
+        if CLOSED_WEEKDAY[palace] == weekday:
+            rows = [{"이름": palace, "값": "쉬는 날", "풀이": f"매주 {weekday}요일에 쉬고, 공휴일이면 엽니다"}]
+            return {"조건": condition, "결과": rows, "참고": note}
+        if weekday in GUIDED_WEEKDAYS.get(palace, ""):
+            rows = [{"이름": palace, "값": "시간제 관람", "풀이": f"{weekday}요일은 정해진 시간에 해설사와 50분 정도 함께 봅니다"}]
+            return {"조건": condition, "결과": rows, "참고": note}
+
+        last_entry = datetime.combine(now, next(entry for months, entry in PALACE_LAST_ENTRY[palace] if now.month in months))
+        close = last_entry + CLOSE_AFTER_ENTRY
+
+        def left(until):
+            return minutes_text(int((until - start).total_seconds() // 60)) or "1분 미만"
+
+        rows = []
+        opening = datetime.combine(now, PALACE_OPEN)
+        if start < opening:
+            rows.append({"이름": "문 여는 시각까지", "값": left(opening), "풀이": f"{PALACE_OPEN:%H:%M}에 시작"})
+            start = opening  # 아직 열지 않았으면 여는 시각부터 볼 수 있는 시간을 셉니다
+        if start > last_entry:
+            rows.append({"이름": "입장", "값": "마감됨", "풀이": f"{last_entry:%H:%M}에 입장 마감, 지금 들어갈 수 없음"})
+        else:
+            rows.append({"이름": "입장 마감까지", "값": left(last_entry), "풀이": f"{last_entry:%H:%M}에 입장 마감"})
+            rows.append({"이름": "볼 수 있는 시간", "값": left(close), "풀이": f"{close:%H:%M}에 문을 닫음"})
+        return {"조건": condition, "결과": rows, "참고": note}
+
+    return palace_time_left
+
+
+def guide_tools(question, now):
+    """질문에 필요한 도구와, 그 도구의 근거가 되는 문단 번호를 돌려줍니다. 다른 질문은 전과 같이 문서에서 찾습니다."""
+    palaces = [name for name in PALACE_NAMES if name in question]
+    if not palaces or "후원" in question:  # 후원은 입장 시간과 요금이 따로 있습니다
+        return [], []
+    is_today = TODAY_PATTERN.search(question) or not FUTURE_DAY_PATTERN.search(question)
+    if TIME_LEFT_PATTERN.search(question) and is_today:
+        return [make_time_left_tool(now)], [*dict.fromkeys(HOURS_PARAGRAPH[name] for name in palaces), CLOSED_DAY_PARAGRAPH]
+    return [], []
+
+
+def palace_paragraphs(numbers):
+    """고궁 안내 문서에서 번호가 맞는 문단을 돌려줍니다."""
+    return [
+        chunk for chunk in guide_chunks()
+        if chunk.metadata["guide"] == "palace" and chunk.metadata["paragraph"] in numbers
+    ]
+
+
+def tool_answer(question, now=None, note=""):
+    """도구로 계산할 질문이면 (답, 근거 문단, 도구 기록)을 돌려줍니다. 모델이 도구를 부르지 않으면 (None, [], [])입니다.
+
+    note는 다른 답이 맡은 내용을 말하지 않게 하는 말입니다.
+    """
+    now = (now or datetime.now(ZoneInfo("Asia/Seoul"))).replace(tzinfo=None)
+    tools, numbers = guide_tools(question, now)
+    if not tools:
+        return None, [], []
+    model = ChatUpstage(
+        model=MODEL,
+        temperature=0,
+        max_tokens=MAX_TOKENS,
+        api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
+    )
+    answer, records = answer_with_tools(model, [
+        SystemMessage(content=GUIDE_TOOL_PROMPT),
+        HumanMessage(content=f"{_day_text(question, now)}\n\n질문: {question}{note}"),
+    ], tools)
+    if not records or not answer.strip():
+        return None, [], []
+    return answer.strip(), palace_paragraphs(numbers), records
+
+
 def calculated_answer(question):
     """코드로 정해지는 요금 질문이면 (답, 근거 문단)을, 아니면 (None, [])를 돌려줍니다."""
     answer, numbers = total_fee_answer(question) or (free_entry_answer(question), [FREE_ENTRY_PARAGRAPH])
     if not answer:
         return None, []
-    return answer, [
-        chunk for chunk in guide_chunks()
-        if chunk.metadata["guide"] == "palace" and chunk.metadata["paragraph"] in numbers
-    ]
+    return answer, palace_paragraphs(numbers)
 
 
 def rewrite_query(question, query):

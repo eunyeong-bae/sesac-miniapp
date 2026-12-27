@@ -47,13 +47,19 @@ class GuideState(TypedDict, total=False):
     rewrites: int
     answer: str | None
     evidence: list
+    tools: list  # 모델이 부른 도구의 이름과 결과
 
 
 def calculate_fee(state):
+    """도구나 코드로 계산할 수 있는 질문이면 문서를 찾지 않고 답합니다."""
     query, user_text = state["query"], state.get("user_text", "")
     question = query if user_text in ("", query) else f"{query} (사용자가 쓴 말: {user_text})"
-    answer, evidence = rag.calculated_answer(question)
-    return {"question": question, "answer": answer, "evidence": evidence, "documents": [], "rewrites": 0}
+    answer, evidence, tools = rag.tool_answer(
+        query if core.TIME_LEFT_PATTERN.search(query) else question, state.get("now"), state.get("note", "")
+    )
+    if not answer:
+        answer, evidence = rag.calculated_answer(question)
+    return {"question": question, "answer": answer, "evidence": evidence, "tools": tools, "documents": [], "rewrites": 0}
 
 
 def search_documents(state):
@@ -205,9 +211,11 @@ def next_steps(state):
 def own_question(state, about_event):
     """행사와 다른 것을 함께 물으면 맡은 문장만 남깁니다. 그대로 넘기면 "전시 정보는 없습니다"라고 다른 답의 몫까지 말합니다."""
     question = state["question"]
-    if not state.get("event_task"):
-        return question
     parts = re.split(r"(?<=[?!.])\s+", question)
+    if state.get("guide_query") and not about_event:  # 고궁의 남은 시간은 이용 안내 쪽에서 답합니다
+        parts = [part for part in parts if not core.TIME_LEFT_PATTERN.search(part)] or parts
+    if not state.get("event_task"):
+        return " ".join(parts)
     return " ".join(part for part in parts if bool(core.EVENT_PATTERN.search(part)) == about_event) or question
 
 
@@ -228,7 +236,7 @@ def answer_guide(state):
     if result["answer"]:
         if state.get("selected") and state["route"]["action"] == "access":
             result["answer"] = drop_parking_apology(result["answer"])
-        return {"guide_reply": reply(result["answer"], kind="guide", evidence=rag.evidence_cards(result["evidence"]))}
+        return {"guide_reply": reply(result["answer"], kind="guide", evidence=rag.evidence_cards(result["evidence"]), tools=result.get("tools", []))}
     return {"guide_reply": reply(state.get("guide_fallback") or rag.NOT_FOUND_MESSAGE, kind="guide", evidence=[])}
 
 

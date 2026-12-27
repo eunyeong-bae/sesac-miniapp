@@ -678,6 +678,41 @@ def test_parking_fee_tool():
     assert core.answer_with_tools(FakeModel(*[call({"minutes": 60})] * core.MAX_TOOL_ROUNDS, AIMessage(content="끝")), [], [fee])[0] == "끝"
 
 
+def test_time_left_tool():
+    """고궁의 남은 시간 계산을 확인합니다. 볼 수 있는 시간은 입장 마감이 아니라 문 닫는 시각까지입니다."""
+    def values(now, palace, arrive_at=""):
+        result = rag.make_time_left_tool(now).invoke({"palace": palace, "arrive_at": arrive_at})
+        return [row["값"] for row in result["결과"]] if "결과" in result else "오류"
+
+    sunday = datetime(2026, 12, 27, 14, 17)
+    assert values(sunday, "경복궁") == ["1시간 43분", "2시간 43분"]
+    assert values(sunday.replace(second=40), "경복궁")[0] == "1시간 43분"
+    assert values(sunday, "덕수궁") == ["5시간 43분", "6시간 43분"] == values(sunday, "창경궁")
+    assert values(sunday, "경복궁", "15:30") == ["30분", "1시간 30분"]
+    assert values(sunday, "경복궁", "17:00") == ["마감됨"] and values(sunday, "경복궁", "16:00")[1] == "1시간"
+    assert values(sunday, "경복궁", "03:30") == values(sunday, "경복궁", "3시") == "오류"  # 모델이 24시간제로 고쳐 부르게 합니다
+    assert values(datetime(2026, 12, 27, 8), "경복궁") == ["1시간", "7시간", "8시간"]
+    assert values(datetime(2026, 12, 29, 10), "경복궁") == ["쉬는 날"] == values(datetime(2026, 12, 28, 10), "창덕궁")
+    assert values(datetime(2026, 12, 28, 10), "종묘") == ["시간제 관람"]
+    # 코드의 시각이 안내 문서와 같은지 봅니다.
+    text = {name: rag.palace_paragraphs([number])[0].page_content for name, number in rag.HOURS_PARAGRAPH.items()}
+    for palace, entries in core.PALACE_LAST_ENTRY.items():
+        for months, entry in entries:
+            close = (datetime.combine(sunday, entry) + core.CLOSE_AFTER_ENTRY).time()
+            if palace != "종묘" or 12 in months:  # 종묘는 11~1월 시간만 문서에 있습니다
+                assert f"{entry:%H:%M}" in text[palace] and f"~{close:%H:%M}" in text[palace], (palace, entry)
+
+    # 남은 시간을 묻지 않거나 내일을 물으면 전처럼 문서에서 찾습니다.
+    for question in ("경복궁 몇 시까지 해?", "내일 경복궁 몇 시간 볼 수 있어?", "창덕궁 후원 마감까지 얼마나 남았어?", "여의도까지 얼마나 걸려?"):
+        assert rag.guide_tools(question, sunday) == ([], []), question
+    before = [{"role": "user", "text": "지금 경복궁 가도 돼?"}, {"role": "assistant", "text": "네"}]
+    left = [*before, {"role": "user", "text": "마감까지 얼마나 남았어?"}]
+    assert core.time_left_query(left, "", {"action": "missing_info"}).startswith("경복궁")
+    both = [{"role": "user", "text": "지금 덕수궁 사람 많아? 얼마나 볼 수 있어?"}]
+    assert core.time_left_query(both, "", {}) == "덕수궁 얼마나 볼 수 있어?"
+    assert core.time_left_query([*before, {"role": "user", "text": "몇 시에 가면 좋아?"}], "", {}) == ""
+
+
 def test_temperature_match():
     """"영하"처럼 말로 쓴 기온도 데이터와 비교하고, 틀린 기온은 걸러 내는지 확인합니다."""
     for stated, actual, matched in (
@@ -974,6 +1009,7 @@ def main():
     test_find_places()
     test_summarize_access()
     test_parking_fee_tool()
+    test_time_left_tool()
     test_temperature_match()
     test_asked_guide_query()
     test_focus_on_question()

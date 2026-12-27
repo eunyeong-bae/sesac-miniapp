@@ -174,7 +174,15 @@ PALACE_LAST_ENTRY = {
     "창덕궁": _CHANGDEOK_LAST_ENTRY,
     "종묘": _CHANGDEOK_LAST_ENTRY,
     "덕수궁": ((tuple(range(1, 13)), time(20, 0)),),
+    "창경궁": ((tuple(range(1, 13)), time(20, 0)),),
 }
+CLOSE_AFTER_ENTRY = timedelta(hours=1)  # 문서의 모든 궁이 입장 마감 1시간 뒤에 문을 닫습니다
+GUIDED_WEEKDAYS = {"종묘": "월목금"}  # 정해진 시간에 해설사와 함께 들어가는 요일
+# "덕수궁 지금 가면 몇 시간 볼 수 있어?"처럼 남은 시간을 묻는 말입니다.
+TIME_LEFT_PATTERN = re.compile(
+    r"얼마나\s*(?:더\s*)?(?:남|볼\s*수|있을\s*수|구경|둘러)|몇\s*(?:시간|분)\s*(?:이나|정도|동안|쯤)?\s*(?:더\s*)?(?:남|볼|있을|구경|둘러)|"
+    r"오래\s*(?:볼|있을|구경|둘러)|남은\s*시간|시간\s*(?:이\s*)?(?:얼마나\s*|많이\s*)?남|까지\s*(?:얼마나|몇\s*(?:시간|분))"
+)
 DEFAULT_CONDITION = "덜 붐비고 비가 오지 않는 곳"
 # 순위를 매길 때 비 여부와 혼잡도 사이에 넣을 교통 항목입니다. 조건의 종류에 따라 고릅니다.
 RANK_FACTORS = {
@@ -731,7 +739,7 @@ def make_parking_fee_tool(lots):
     return calculate_parking_fee
 
 
-TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산"}  # 화면에 도구 이름과 함께 보여 줍니다
+TOOL_TITLES = {"calculate_parking_fee": "주차 요금 계산", "palace_time_left": "남은 관람 시간"}  # 화면에 도구 이름과 함께 보여 줍니다
 
 
 def add_tool_record(records, name, result):
@@ -1194,11 +1202,32 @@ def _event_task(calls, live, said):
     }
 
 
+def time_left_query(history, guide_query, live):
+    """고궁의 남은 시간을 묻는 질문이면 궁 이름을 채운 검색 문장을, 아니면 빈 글을 돌려줍니다."""
+    question = history[-1]["text"]
+    if not TIME_LEFT_PATTERN.search(question) or (FUTURE_DAY_PATTERN.search(question) and not TODAY_PATTERN.search(question)):
+        return ""
+    # 혼잡도와 함께 물으면 남은 시간을 묻는 문장만 남깁니다. 모두 넘기면 "혼잡도는 알 수 없다"고 덧붙입니다.
+    asked = " ".join(part for part in re.split(r"(?<=[?!.])\s+", question) if TIME_LEFT_PATTERN.search(part)) or question
+    if names := [palace for palace in PALACE_LAST_ENTRY if palace in question]:
+        return asked if all(name in asked for name in names) else f"{' '.join(names)} {asked}"
+    # 궁 이름 없이 "마감까지 얼마나 남았어?"라고 하면, 모델이 채운 장소나 가장 최근에 말한 궁을 가리킵니다.
+    before = [message["text"] for message in reversed(history[:-1]) if message["role"] == "user"][:2]
+    for said in (" ".join([guide_query, *live.get("places", [])]), *before):
+        if names := [palace for palace in PALACE_LAST_ENTRY if palace in said]:
+            return f"{' '.join(names)} {asked}"
+    return ""
+
+
 def _guide_or_live(tool_calls, live, question, history, known_summaries):
     """이용 안내를 찾을지, 실시간 데이터를 조회할지 정합니다."""
     guide_queries = [SearchGuide(**call["args"]).query.strip() for call in tool_calls if call["name"] == "SearchGuide"]
     guide_query = " ".join(dict.fromkeys(query for query in guide_queries if query))
     has_place = live["action"] in ("check", "access", "compare")
+    if query := time_left_query(history, guide_query, live):
+        # 남은 시간만 물었으면 "지금 가기 좋아요" 같은 실시간 답은 붙이지 않습니다.
+        asks_live = any(pattern.search(question) for pattern in (VISIT_PATTERN, CROWD_PATTERN, WEATHER_PATTERN, LIVE_ACCESS_PATTERN))
+        return {"action": "guide", "query": query, "live": live if has_place and asks_live else None}
     if guide_query:
         # 실시간 쪽에서 답할 수 있을 때만 문서 검색을 통째로 뺍니다. 그렇지 않으면 답할 것이 없어집니다.
         if has_place and is_live_question(question, live["places"]):

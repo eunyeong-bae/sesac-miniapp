@@ -143,7 +143,10 @@ def build_reply(reply, by_name):
     if reply.get("error"):
         return ChatReply(text=error_text(reply["error"]), is_error=True)
     kind = reply.get("kind")
-    answer = ChatReply(text=reply["text"], is_error=bool(reply.get("is_error")))
+    answer = ChatReply(
+        text=reply["text"], is_error=bool(reply.get("is_error")),
+        tools=[build_tool(record) for record in reply.get("tools", [])],
+    )
     if kind == "check":
         summary = reply["summaries"][0]
         visit = core.palace_visit(reply["place_name"]) or {}  # 아직 문을 열지 않은 것도 카드에 보여 줍니다
@@ -156,7 +159,6 @@ def build_reply(reply, by_name):
             **_place(by_name[reply["place_name"]]), **build_access(reply["access"]), topics=topics
         )
         answer.sources = [access_source(reply["place_name"], topics)]
-        answer.tools = [build_tool(record) for record in reply.get("tools", [])]
     elif kind == "guide":
         answer.sources = guide_sources(reply["evidence"])
     elif kind == "compare":

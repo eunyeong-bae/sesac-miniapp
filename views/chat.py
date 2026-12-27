@@ -82,6 +82,7 @@ def render_message(index, message, is_last):
             st.markdown(f"**📍 {message['place_name']}**")
         st.markdown(plain_tilde(message["text"]))
 
+        render_tool_results(message.get("tools", []), key=f"-chat-{index}")
         if message.get("kind") == "check":
             summary = message["summaries"][0]
             render_metric_cards(summary, message["forecasts"], key=f"-chat-{index}")
@@ -91,7 +92,6 @@ def render_message(index, message, is_last):
             with st.expander("근거 데이터 보기"):
                 st.json(message["summaries"][0])
         elif message.get("kind") == "access":
-            render_tool_results(message.get("tools", []), key=f"-chat-{index}")
             render_access_cards(message["access"], key=f"-chat-{index}")
             with st.expander("근거 데이터 보기"):
                 st.json(message["access"])
