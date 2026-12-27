@@ -311,6 +311,7 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-20 | "오늘 주말인데 경복궁 가도돼?"에 묻지 않은 입장료가 함께 나오는 문제 수정 | core.py, test_app.py, CLAUDE.md | Solar가 문서 검색 문장에 끼워 넣은 입장료와 운영 시간 중 사용자가 묻지 않은 것을 코드로 빼고, 테스트 추가 |
 | 2026-12-20 | 다른 질문에서도 묻지 않은 내용이 붙지 않게 수정 | core.py, views/chat.py, test_app.py, CLAUDE.md | 질문 45개를 점검해 관계없는 안내 문단, 늘 붙던 "운영 시간 확인" 문장, 혼잡도만 물어도 나오던 날씨 설명을 없앰. 물은 값만 Solar에 넘기도록 코드로 처리 |
 | 2026-12-20 | 쉬는 날이거나 입장이 마감된 곳의 답에서 혼잡도와 날씨 설명 제외 | core.py, test_app.py, CLAUDE.md | 들어갈 수 없는 고궁은 그 까닭만 답하도록 코드로 처리하고, 후보 비교의 설명도 같은 방식으로 변경. 혼잡도나 날씨만 물으면 그대로 답함 |
+| 2026-12-20 | 지금까지 적용한 기술을 블로그 글로 정리 | blog/서울_나들이_타이밍_기술정리.md | 구조화 출력, Tool Calling, RAG, 골든셋 평가, LangGraph를 적용한 까닭과 막힌 점, 결과 숫자를 정리한 초안 작성 |
 | 2026-12-25 | 시안대로 Next.js 화면을 만들기 시작(장소 상세부터) | api/, web/, core.py, data/seoul_places.csv, .gitignore, test_log.md, CLAUDE.md | FastAPI 서버와 Next.js 화면을 새로 만들고 장소 상세를 실시간 데이터로 연결. Solar 없이 판정만 계산하는 place_status를 core.py에서 나누고, 121곳에 분류 추가 |
 | 2026-12-25 | 홈(분류 탭, 행사 배너, 내 주변 행사, 인기 명소)과 대화(챗봇 연결, 출처 패널, 행사 답변)를 실제 데이터로 구현 | web/, api/, events.py, core.py, chat_graph.py, views/chat.py, views/common.py, data/seoul_places.csv, test_app.py, test_log.md, .gitignore, CLAUDE.md | 서울시 문화행사 데이터를 연결해 홈의 행사 구역과 챗봇의 행사 답변에 사용. 장소 121곳에 좌표를 추가하고, 대화 API와 출처 패널, 장소 화면의 "이 장소 물어보기" 버튼, 테스트 추가 |
 | 2026-12-25 | 추천 시간을 오전 9시부터로 바꾸고 홈에 밤 행사 구역 추가 | core.py, events.py, api/, web/, test_app.py, test_log.md, CLAUDE.md | 새벽 시간을 추천하지 않도록 9시~22시 전까지에서만 고르고, 이 시간 밖에는 홈 카드의 "지금 가도 여유로워요"를 숨김. 저녁에 시작해 밤 9시 이후까지 하는 행사를 시간과 함께 "밤에 열려요"에 표시 |
