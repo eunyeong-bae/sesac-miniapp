@@ -6,7 +6,7 @@ import os
 import re
 from datetime import datetime, time, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -570,8 +570,38 @@ def _wet_rank(precipitation):
     return 0 if precipitation == "없음" else 2
 
 
+HOLIDAYS = json.loads((BASE_DIR / "data/holidays.json").read_text(encoding="utf-8"))["years"]
+
+
+def holiday_name(day):
+    return HOLIDAYS.get(str(day.year), {}).get(day.strftime("%m-%d")) or ("일요일" if day.weekday() == 6 else "")
+
+
+class PalaceDay(NamedTuple):
+    closed: bool
+    holiday: bool
+    known: bool
+    reason: str
+
+
+def palace_day(palace, day):
+    """정기휴일은 연속된 공휴일이 끝난 첫날로 미룹니다. 날짜별 판정은 세 경로가 공유합니다."""
+    weekly = CLOSED_WEEKDAY[palace]
+    regular = WEEKDAYS[day.weekday()] == weekly
+    if str(day.year) not in HOLIDAYS:
+        return PalaceDay(regular, False, False, f"매주 {weekly}요일에 쉬며 공휴일이면 엽니다")
+    if holiday := holiday_name(day):
+        return PalaceDay(False, True, True, f"{holiday} 개방")
+    previous = day - timedelta(days=1)
+    while holiday_name(previous):
+        if WEEKDAYS[previous.weekday()] == weekly:
+            return PalaceDay(True, False, True, f"{previous:%m월 %d일} 정기휴일을 공휴일 뒤로 연기")
+        previous -= timedelta(days=1)
+    return PalaceDay(regular, False, True, f"매주 {weekly}요일 정기휴일" if regular else "쉬는 요일이 아닙니다")
+
+
 def palace_visit(place_name, now=None, asked=""):
-    """고궁이면 오늘 들어갈 수 있는지와 입장 마감을 돌려주고, 아니면 None을 돌려줍니다. 공휴일은 알 수 없어 따로 알립니다.
+    """고궁이면 오늘 들어갈 수 있는지와 입장 마감을 돌려주고, 아니면 None을 돌려줍니다. 공휴일 표의 적용 기간 밖에서는 정기휴일을 안내합니다.
 
     asked는 사용자가 말한 이름입니다. "덕수궁"이나 "창덕궁"이라고 물으면 그 궁만 보고 판단합니다.
     "광화문·덕수궁"처럼 목록에서 고르면 어디에 가려는지 알 수 없어, 덕수궁이 닫은 것만 알리고 막지 않습니다.
@@ -580,19 +610,20 @@ def palace_visit(place_name, now=None, asked=""):
     if palaces is None:
         return None
     now = now or datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
-    weekday = WEEKDAYS[now.weekday()]
     open_area = OPEN_AREA.get(place_name)
     named = tuple(name for name in palaces if name in asked)
     if named and "광화문" not in asked:
         palaces, open_area = named, None
 
-    closed = [name for name in palaces if CLOSED_WEEKDAY[name] == weekday]
+    days = {name: palace_day(name, now.date()) for name in palaces}
+    closed = [name for name, day in days.items() if day.closed]
     last_entry = next(entry for months, entry in PALACE_LAST_ENTRY[palaces[0]] if now.month in months)
     # "상태"는 오늘 더 들어갈 수 없을 때만 있고, "지금 입장 불가"는 개장 전도 알려 줍니다.
     visit = {"입장 마감": last_entry, "상태": None, "지금 입장 불가": None, "일부 안내": "", "짧은 안내": f"입장 마감 {last_entry:%H:%M}"}
     if len(closed) == len(palaces):
-        visit.update({"상태": "쉬는 날", "지금 입장 불가": "쉬는 날", "짧은 안내": "공휴일이면 열어요"})
-        visit["안내"] = f"{weekday}요일은 {'·'.join(palaces)} 쉬는 날이라 오늘은 들어갈 수 없습니다. 공휴일이면 문을 엽니다."
+        reason = days[closed[0]].reason
+        visit.update({"상태": "쉬는 날", "지금 입장 불가": "쉬는 날", "짧은 안내": reason})
+        visit["안내"] = f"오늘은 {'·'.join(palaces)} 쉬는 날입니다({reason})."
     elif now.time() > last_entry:
         visit.update({"상태": "입장 마감", "지금 입장 불가": "입장 마감", "짧은 안내": f"{last_entry:%H:%M}에 마감했어요"})
         visit["안내"] = f"오늘 {'·'.join(palaces)} 입장은 {last_entry:%H:%M}에 마감되어 지금은 들어갈 수 없습니다."
@@ -605,13 +636,15 @@ def palace_visit(place_name, now=None, asked=""):
             visit["안내"] = f"지금 들어갈 수 있습니다. {visit['안내']}"
             visit["곧 마감"] = datetime.combine(now, last_entry) - now <= timedelta(hours=1)
         if closed:
-            visit["일부 안내"] = f"오늘은 {weekday}요일이라 {closed[0]}은(는) 쉽니다(공휴일이면 엽니다)."
+            visit["일부 안내"] = f"오늘 {closed[0]}은(는) 쉽니다({days[closed[0]].reason})."
             visit["안내"] += f" {visit['일부 안내']}"
 
     if open_area:
         if not visit["지금 입장 불가"]:
             return None
         notice = f"{palaces[0]}은 지금 들어갈 수 없습니다({visit['지금 입장 불가']}). {open_area}은 그대로 다닐 수 있습니다."
+        if closed and not days[closed[0]].known:
+            notice += " 공휴일이면 엽니다."
         return {"입장 마감": None, "상태": None, "지금 입장 불가": None, "일부 안내": notice, "안내": notice,
                 "짧은 안내": f"{palaces[0]} {visit['지금 입장 불가']}"}
     return visit

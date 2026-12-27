@@ -349,6 +349,32 @@ def test_visit_time_with_weather():
     assert core.summarize_weather_forecast({"WEATHER_STTS": None}) == {}
 
 
+def test_palace_holidays():
+    for day, name, closed in [
+        ("2026-12-22", "경복궁", True), ("2026-05-05", "경복궁", False), ("2026-05-06", "경복궁", True),
+        ("2026-03-02", "덕수궁", False), ("2026-03-03", "덕수궁", True),
+        ("2026-02-16", "창덕궁", False), ("2026-02-17", "경복궁", False), ("2026-02-18", "경복궁", False),
+        ("2026-02-19", "경복궁", True), ("2026-02-19", "창덕궁", True), ("2026-09-25", "경복궁", False),
+        ("2027-02-08", "창덕궁", False), ("2027-02-09", "경복궁", False), ("2027-02-10", "경복궁", True),
+        ("2027-09-14", "경복궁", False), ("2027-09-17", "경복궁", True),
+    ]:
+        now = datetime.fromisoformat(day).replace(hour=12)
+        place = next(key for key, names in core.PLACE_PALACES.items() if name in names)
+        visit = core.palace_visit(place, now, asked=name)
+        facts = rag.closed_day_facts(f"오늘 {name} 열어?", now)[0]
+        result = rag.make_time_left_tool(now).invoke({"palace": name})
+        assert (visit["상태"] == "쉬는 날") == closed, day
+        assert ("쉬는 날입니다" in facts) == closed, day
+        assert (result["결과"][0]["값"] == "쉬는 날") == closed, day
+        assert "공휴일이면" not in str((visit, facts, result))
+    assert core.palace_visit("창덕궁·종묘", datetime(2026, 2, 19, 12))["상태"] == "쉬는 날"
+    assert rag.make_time_left_tool(datetime(2026, 3, 2, 10)).invoke({"palace": "종묘"})["결과"][0]["이름"] == "입장 마감까지"
+    unknown = datetime(2028, 1, 4, 10)
+    assert "공휴일이면 엽니다" in core.palace_visit("경복궁", unknown)["안내"]
+    assert "공휴일이면 엽니다" in rag.closed_day_facts("오늘 경복궁 열어?", unknown)[0]
+    assert "공휴일이면 엽니다" in str(rag.make_time_left_tool(unknown).invoke({"palace": "경복궁"}))
+
+
 def test_palace_visit_time():
     """고궁은 들어갈 수 있는 시각에서만 추천하고, 쉬는 날과 마감 뒤에는 추천하지 않는지 확인합니다."""
     hours = [(8, "여유", "없음"), (14, "보통", "없음"), (16, "보통", "없음"), (17, "여유", "없음"), (20, "여유", "없음")]
@@ -1317,6 +1343,7 @@ def main():
     test_rank_blocked_palace()
     test_visit_time_with_weather()
     test_palace_visit_time()
+    test_palace_holidays()
     test_find_places()
     test_summarize_access()
     test_parking_fee_tool()

@@ -33,6 +33,7 @@ from core import (
     WEEKDAYS,
     answer_with_tools,
     minutes_text,
+    palace_day,
 )
 
 TABLE = "outing_chunks"
@@ -350,15 +351,22 @@ def total_fee_answer(question):
 
 
 def closed_day_facts(question, now):
-    """고궁이 그날 쉬는지 계산해 문장 목록으로 돌려줍니다. 공휴일은 알 수 없어 따로 알립니다."""
+    """고궁이 그날 쉬는지 계산해 문장 목록으로 돌려줍니다. 공휴일 표가 있는 해에는 이동한 휴궁일도 반영합니다."""
     facts = []
     if re.search(r"오늘|지금|내일|열어|여나|여는", question):
         name, day = ("내일", now + timedelta(days=1)) if "내일" in question else ("오늘", now)
         weekday = WEEKDAYS[day.weekday()]
-        for palace, closed in CLOSED_WEEKDAY.items():
+        for palace in CLOSED_WEEKDAY:
             if palace in question:
-                state = "쉬는 날입니다(공휴일이면 엽니다)" if weekday == closed else "쉬는 요일이 아닙니다"
-                facts.append(f"{name}은 {weekday}요일이라 {palace}은(는) {state}.")
+                status = palace_day(palace, day.date())
+                if status.closed:
+                    state = f"쉬는 날입니다({status.reason})"
+                elif status.holiday:
+                    state = f"휴궁일이 아닙니다({status.reason})"
+                else:
+                    state = "쉬는 요일이 아닙니다"
+                particle = "는" if palace == "종묘" else "은"
+                facts.append(f"{name}({weekday}요일) {palace}{particle} {state}.")
     return facts
 
 
@@ -370,6 +378,15 @@ def answer_from_chunks(question, documents, now=None):
         for number, document in enumerate(documents, start=1)
     )
     facts = closed_day_facts(question, now)
+    # 휴궁 여부만 물으면 확인된 날짜에 모델이 공휴일 단서를 다시 붙이지 않게 합니다.
+    if facts and re.fullmatch(
+        r"(?:오늘|내일)?(?:" + "|".join(CLOSED_WEEKDAY) + r")(?:은|는|이|가)?(?:오늘|내일)?"
+        r"(?:문을?)?(?:열어|여나요|열어요|열리나요|쉬어|쉬나요|휴궁일이야)[?!.]*",
+        re.sub(r"\s+", "", question),
+    ):
+        for doc in documents:
+            if doc.metadata["guide"] == "palace" and doc.metadata["paragraph"] == CLOSED_DAY_PARAGRAPH:
+                return facts[0], [doc]
     fact_text = "계산한 사실:\n" + "\n".join(f"- {fact}" for fact in facts) + "\n\n" if facts else ""
     model = ChatUpstage(
         model=MODEL,
@@ -378,7 +395,7 @@ def answer_from_chunks(question, documents, now=None):
         api_key=os.getenv("UPSTAGE_API_KEY", "").strip(),
     )
     result = model.with_structured_output(GuideAnswer).invoke([
-        SystemMessage(content=GUIDE_SYSTEM_PROMPT),
+        SystemMessage(content=GUIDE_SYSTEM_PROMPT + ("\n계산에 없는 공휴일 조건을 덧붙이지 않습니다." if facts else "")),
         HumanMessage(content=f"{_day_text(question, now)}\n\n{fact_text}{context}\n\n질문: {question}"),
     ])
     # 근거 번호가 없거나 틀리면 답을 믿을 수 없으므로 찾지 못한 것으로 봅니다.
@@ -411,11 +428,12 @@ def make_time_left_tool(now):
                 return {"오류": f"고궁은 {PALACE_OPEN:%H:%M}에 엽니다. 오후 시각을 물었으면 24시간제로 바꿔 다시 부릅니다."}
         weekday = WEEKDAYS[now.weekday()]
         condition = f"{palace}, {start:%H:%M} 기준"
-        note = "공휴일이나 날씨에 따라 관람 시간이 달라질 수 있어요."
-        if CLOSED_WEEKDAY[palace] == weekday:
-            rows = [{"이름": palace, "값": "쉬는 날", "풀이": f"매주 {weekday}요일에 쉬고, 공휴일이면 엽니다"}]
+        status = palace_day(palace, now.date())
+        note = "날씨에 따라 관람 시간이 달라질 수 있어요." if status.known else "공휴일이나 날씨에 따라 관람 시간이 달라질 수 있어요."
+        if status.closed:
+            rows = [{"이름": palace, "값": "쉬는 날", "풀이": status.reason}]
             return {"조건": condition, "결과": rows, "참고": note}
-        if weekday in GUIDED_WEEKDAYS.get(palace, ""):
+        if not status.holiday and weekday in GUIDED_WEEKDAYS.get(palace, ""):
             rows = [{"이름": palace, "값": "시간제 관람", "풀이": f"{weekday}요일은 정해진 시간에 해설사와 50분 정도 함께 봅니다"}]
             return {"조건": condition, "결과": rows, "참고": note}
 

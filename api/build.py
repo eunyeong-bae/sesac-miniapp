@@ -6,7 +6,7 @@ API_DIR = Path(__file__).resolve().parent
 ROOT_DIR = API_DIR.parent
 SHARED_FILES = (
     "core.py", "events.py", "rag.py", "chat_graph.py", "wiki_tool.py",
-    "data/seoul_places.csv", "data/guide_palace.txt", "data/guide_hangang.txt",
+    "data/seoul_places.csv", "data/holidays.json", "data/guide_palace.txt", "data/guide_hangang.txt",
 )
 
 
