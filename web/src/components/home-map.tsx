@@ -68,7 +68,8 @@ function PickedCard({ card, onClose }: { card: MapPlace["card"]; onClose: () => 
             {card.level && <span aria-hidden="true" className={`size-[11px] rounded-full ${LEVEL_COLOR[card.level]}`} />}
             {card.badge}
           </span>
-          <span className="mt-0.5 line-clamp-1 text-[15px] text-sub">{card.lines[0]}</span>
+          <span className="mt-0.5 block text-[15px] text-sub">{card.lines[0]}</span>
+          {card.zoneNotice && card.lines[0] !== card.zoneNotice && <span className="text-sm text-sub">{card.zoneNotice}</span>}
         </span>
       </Link>
       <button

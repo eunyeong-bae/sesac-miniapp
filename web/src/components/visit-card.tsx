@@ -5,12 +5,15 @@ import { SnowCap } from "./snow";
 const UNKNOWN = "정보 없음";
 
 /** 오늘 갈 수 있는지와 추천 시간입니다. 판정은 API(core.py)가 하고 여기서는 보여 주기만 합니다. */
-function verdict({ visit, recommendation }: PlaceDetail) {
+function verdict({ visit, recommendation, zoneNotice: placeNotice }: PlaceDetail) {
   if (visit && !visit.isOpen) {
     return { label: "오늘은 들어갈 수 없어요", headline: visit.state, text: visit.notice };
   }
   if (recommendation) {
-    return { label: "오늘 추천 시간", headline: hourText(recommendation.hour), text: recommendation.reason };
+    return { label: "오늘 추천 시간", headline: hourText(recommendation.hour), text: [recommendation.reason, placeNotice].filter(Boolean).join(" ") };
+  }
+  if (placeNotice) {
+    return { label: "오늘 추천 시간", headline: "추천할 시간이 없어요", text: placeNotice };
   }
   return {
     label: "오늘 추천 시간",

@@ -135,3 +135,46 @@ def test_places_now_survives_partial_failure(monkeypatch):
     monkeypatch.setattr(CORE, "get_citydata", lambda code: (_ for _ in ()).throw(CORE.SeoulAPIError("실패")))
     assert client.get("/places/now").status_code == 503
     main.places_now.cache_clear()
+
+
+def test_wiki_reply_only_sends_references(answer):
+    from wiki_tool import read_wiki, reference
+
+    row = read_wiki.invoke({"titles": ["북촌한옥마을"]})["결과"][0]
+    result, _ = answer({"kind": "wiki", "text": "레드존 방문 안내", "wiki": {
+        "tool": "read_wiki", "documents": [reference(row)],
+    }})
+    reply = result.replies[0]
+    assert reply.wiki.tool == "read_wiki" and not reply.tools and not reply.sources
+    doc = reply.wiki.documents[0]
+    assert doc.filename == "북촌한옥마을.md"
+    assert doc.sources[0].links[0].url.startswith("https://culture.jongno.go.kr/")
+    assert doc.sources[0].checked == "2026-12-24"
+    assert "sources:" not in result.model_dump_json() and "/raw/" not in result.model_dump_json()
+    old, _ = answer({"text": "이전 답변"})
+    assert old.replies[0].wiki is None
+
+
+def test_bukchon_cards_share_hours(monkeypatch):
+    from datetime import datetime
+    from places import build_detail, build_now
+
+    place = main.PLACES["POI066"]
+    data = {"LIVE_PPLTN_STTS": [{"AREA_CONGEST_LVL": "여유", "FCST_PPLTN": [
+        {"FCST_TIME": f"2026-12-24 {h}:00", "FCST_CONGEST_LVL": "보통" if h == 16 else "여유",
+         "FCST_PPLTN_MIN": "12", "FCST_PPLTN_MAX": "44"} for h in (16, 17, 19)
+    ]}]}
+    for hour, expected in [(15, 16), (17, None)]:
+        now = datetime(2026, 12, 24, hour)
+        monkeypatch.setattr(CORE, "_current_hour", lambda *args: now)
+        home = build_now(place, data, now.date())
+        detail = build_detail(place, data, now.date())
+        summary = CORE.place_status(place["name"], data)[0]
+        card = chat.build_reply({"kind": "check", "text": "혼잡도", "place_name": place["name"],
+                                 "summaries": [summary]}, {place["name"]: place}).place
+        assert home.best_hour == card.best_hour == expected
+        assert (detail.recommendation.hour if detail.recommendation else None) == expected
+        assert home.zone_notice == detail.zone_notice == card.zone_notice == CORE.ZONE_NOTICE
+        assert not any(f.is_recommended and f.hour >= 17 for f in detail.forecast)
+        if hour >= 17:
+            assert not home.good_now

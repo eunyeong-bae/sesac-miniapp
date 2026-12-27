@@ -34,6 +34,7 @@ function Facts({ place }: { place: PlaceCard }) {
     ["비·눈 예보", place.rainForecast],
     ["미세먼지", place.fineDust],
     ["관람", isClosed && place.visitState],
+    ["구역", place.zoneNotice],
     ["추천 시간", place.bestHour !== null && hourText(place.bestHour)],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]));
   return (
@@ -150,6 +151,25 @@ export function ChatAnswer({ reply, today, canPick, onSource }: Props) {
           ))}
         </AnswerText>
       </div>
+      {reply.wiki && (
+        <aside aria-label="위키 출처" className="space-y-2 border-t border-gold-200 pt-2 text-[13px] leading-relaxed text-gold-900">
+          <p>사용한 도구: <strong>{reply.wiki.tool}</strong></p>
+          {reply.wiki.documents.map(({ filename, sources }) => (
+            <div key={filename} className="wrap-anywhere">
+              <p className="font-semibold">참고 문서 · {filename}</p>
+              {sources.map(({ links, checked }) => (
+                <p key={links.map((link) => link.url).join()}>
+                  {links.map(({ label, url }) => (
+                    <a key={url} href={url} target="_blank" rel="noopener noreferrer"
+                      className="mr-2 underline underline-offset-2 hover:text-gold-700">{label}</a>
+                  ))}
+                  <span>확인한 날 {checked}</span>
+                </p>
+              ))}
+            </div>
+          ))}
+        </aside>
+      )}
       {/* 이 기능을 넣기 전에 저장한 대화에는 tools가 없습니다. */}
       {reply.tools?.map((tool) => <ToolResult key={tool.title + tool.condition} tool={tool} />)}
       {reply.place && <PlaceResult place={reply.place} />}

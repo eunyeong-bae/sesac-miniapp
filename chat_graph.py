@@ -21,6 +21,7 @@ from openai import APIError
 import core
 import events
 import rag
+import wiki_tool
 
 MAX_COMPARE = 3
 MAX_REWRITE = 1  # 다시 찾는 횟수. 늘리면 문서에 없는 질문의 답이 그만큼 늦어집니다
@@ -110,6 +111,7 @@ class ChatState(TypedDict, total=False):
     chosen: dict  # 사용자가 버튼으로 고른 장소
     route: dict  # 장소를 고른 뒤 이어서 실행할 때는 이미 들어 있습니다
     guide_query: str
+    wiki_query: str  # 실시간 조회와 함께 실행해도 위키 질문은 따로 보관합니다
     guide_fallback: str  # 문서에서도 찾지 못했을 때 대신 보여 줄 안내
     selected: list
     event_task: dict  # 찾을 행사의 조건
@@ -132,10 +134,25 @@ def error_reply(error):
 def route(state):
     if state.get("route"):
         return {}
+    update = {}
     try:
-        return {"route": core.route_question(state["history"], state.get("known", []))}
+        history, places = state["history"], state["places"]
+        if not history:
+            return {"route": core.route_question(history, state.get("known", []))}
+        question = wiki_tool.inherit_topic(history, places)
+        if parts := wiki_tool.split_live_question(question):
+            guide, live = parts
+            if query := wiki_tool.wiki_question(history, places, guide):
+                update["wiki_query"] = query
+                question = live
+        if "wiki_query" not in update and (query := wiki_tool.wiki_question(history, places, question)):
+            return {"route": {"action": "wiki"}, "wiki_query": query}
+        if question != state["question"]:
+            update["question"] = question
+            history = [*history[:-1], {"role": "user", "text": question}]
+        return {**update, "route": core.route_question(history, state.get("known", []))}
     except FEATURE_ERRORS as error:
-        return {"live_reply": error_reply(error)}
+        return {**update, "live_reply": error_reply(error)}
 
 
 def resolve(state):
@@ -145,6 +162,8 @@ def resolve(state):
     task = state["route"]
     update = {"event_task": task["events"]} if task.get("events") else {}
     task = {key: value for key, value in task.items() if key != "events"}
+    if task["action"] == "wiki":
+        return {}
     if task["action"] == "events":
         return update
     if task["action"] == "guide":
@@ -206,7 +225,7 @@ def resolve(state):
 def next_steps(state):
     """할 일이 둘이면 둘 다 돌려줍니다. LangGraph가 같은 단계에서 동시에 실행합니다."""
     steps = []
-    if state.get("guide_query"):
+    if state.get("guide_query") or state.get("wiki_query"):
         steps.append("guide")
     if state.get("selected"):
         is_distance = state["route"]["action"] == "distance"
@@ -238,6 +257,9 @@ def drop_parking_apology(answer):
 
 def answer_guide(state):
     try:
+        if state.get("wiki_query"):
+            text, wiki = wiki_tool.answer_wiki(state["wiki_query"])
+            return {"guide_reply": reply(text, kind="wiki", wiki=wiki)}
         note = GUIDE_ONLY_NOTE if state.get("selected") or state.get("live_reply") else ""
         if state.get("event_task"):
             note += GUIDE_EVENT_NOTE

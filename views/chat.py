@@ -82,12 +82,19 @@ def render_message(index, message, is_last):
             st.markdown(f"**📍 {message['place_name']}**")
         st.markdown(plain_tilde(message["text"]))
 
+        if wiki := message.get("wiki"):
+            st.caption(f"사용한 도구: {wiki['tool']}")
+            for document in wiki["documents"]:
+                st.caption(f"참고 문서 · {document['filename']}")
+                for source in document["sources"]:
+                    links = " · ".join(f"[{link['label']}]({link['url']})" for link in source["links"])
+                    st.caption(f"{links} · 확인한 날 {source['checked']}")
         render_tool_results(message.get("tools", []), key=f"-chat-{index}")
         if message.get("kind") == "check":
             summary = message["summaries"][0]
             render_metric_cards(summary, message["forecasts"], key=f"-chat-{index}")
             # 고궁은 관람 시간 안에서 고르고 한강공원은 늘 열려 있어, 그 밖의 장소에만 알립니다.
-            if "추천 방문 시간" in summary and "관람 상태" not in summary and "한강공원" not in summary["장소명"]:
+            if "추천 방문 시간" in summary and "구역 안내" not in summary and "관람 상태" not in summary and "한강공원" not in summary["장소명"]:
                 st.caption("추천 방문 시간에는 운영 시간이 반영되지 않았어요.")
             with st.expander("근거 데이터 보기"):
                 st.json(message["summaries"][0])
@@ -118,7 +125,7 @@ def render_message(index, message, is_last):
 
 
 st.title("서울, 지금 어디로 갈까요?", anchor=False)
-st.write("가고 싶은 장소를 편하게 물어보세요. 실시간 혼잡도, 날씨, 가는 방법과 고궁·한강공원 이용 안내를 확인해 답해 드려요.")
+st.write("가고 싶은 장소를 편하게 물어보세요. 혼잡도와 날씨, 가는 방법, 장소별 이용 안내와 규칙을 확인해 답해 드려요.")
 
 try:
     all_places = load_places()

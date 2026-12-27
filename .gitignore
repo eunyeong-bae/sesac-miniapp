@@ -23,4 +23,6 @@ api/core.py
 api/events.py
 api/rag.py
 api/chat_graph.py
+api/wiki_tool.py
+api/wiki/
 api/data/

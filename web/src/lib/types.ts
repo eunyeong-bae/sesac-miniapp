@@ -56,6 +56,7 @@ export type PlaceDetail = Place & Access & {
     fineDust: string | null;
     updatedAt: string | null;
   } | null;
+  zoneNotice?: string | null;
   recommendation: { hour: number; level: Level; reason: string } | null;
   visit: { state: string; isOpen: boolean; notice: string } | null;
   forecast: ForecastHour[];
@@ -64,6 +65,7 @@ export type PlaceDetail = Place & Access & {
 
 export type PlaceNow = Place & {
   level: Level | null;
+  zoneNotice?: string | null;
   goodNow: boolean;
   bestHour: number | null;
   visitState: string | null;
@@ -90,6 +92,7 @@ export type Source = {
 };
 
 export type PlaceCard = Place & {
+  zoneNotice?: string | null;
   level: Level | null;
   temperature: string | null;
   rainForecast: string | null;
@@ -120,7 +123,16 @@ export type ToolUse = {
   note: string;
 };
 
+export type WikiUse = {
+  tool: "read_wiki";
+  documents: {
+    filename: string;
+    sources: { checked: string; links: { label: string; url: string }[] }[];
+  }[];
+};
+
 export type ChatReply = {
+  wiki?: WikiUse | null;
   text: string;
   isError: boolean;
   place: PlaceCard | null;

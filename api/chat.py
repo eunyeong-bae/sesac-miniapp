@@ -58,6 +58,7 @@ def _status(summary):
         "rain_forecast": summary.get("오늘 비·눈 예보"),
         "fine_dust": summary.get("미세먼지 등급"),
         "best_hour": int(best[:2]) if best else None,
+        "zone_notice": summary.get("구역 안내"),
         "visit_state": summary.get("지금 입장 불가") or summary.get("관람 상태"),
     }
 
@@ -153,6 +154,7 @@ def build_reply(reply, by_name):
     kind = reply.get("kind")
     answer = ChatReply(
         text=reply["text"], is_error=bool(reply.get("is_error")),
+        wiki=reply.get("wiki"),
         tools=[build_tool(record) for record in reply.get("tools", [])],
     )
     if kind == "check":

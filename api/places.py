@@ -99,6 +99,8 @@ def build_access(access):
 def build_now(place, citydata, on=None):
     """홈 카드 하나에 쓸 지금 상황입니다. citydata가 None이면 불러오지 못한 장소입니다."""
     base = {key: place[key] for key in ("code", "name", "category")}
+    if place["name"] == core.BUKCHON:
+        base["zone_notice"] = core.ZONE_NOTICE
     if citydata is None:
         return PlaceNow(**base, level=None, good_now=False, best_hour=None, visit_state=None, event_count=0)
     on = on or today()
@@ -109,7 +111,8 @@ def build_now(place, citydata, on=None):
         **base,
         level=level if level in LEVELS else None,
         good_now=(
-            core.is_outing_time() and level == "여유" and summary.get("강수 형태") == "없음"
+            (core.in_red_zone_hours(core._current_hour()) if place["name"] == core.BUKCHON else core.is_outing_time())
+            and level == "여유" and summary.get("강수 형태") == "없음"
             and not (visit and visit["지금 입장 불가"])
         ),
         best_hour=best["시각"].hour if best else None,
@@ -129,6 +132,7 @@ def build_detail(place, citydata, on=None):
 
     return PlaceDetail(
         **{key: place[key] for key in ("code", "name", "category")},
+        zone_notice=summary.get("구역 안내"),
         congestion=Congestion(
             level=level if level in LEVELS else None,
             message=summary.get("혼잡도 설명"),

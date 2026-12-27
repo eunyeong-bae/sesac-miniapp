@@ -5,12 +5,13 @@ from pathlib import Path
 API_DIR = Path(__file__).resolve().parent
 ROOT_DIR = API_DIR.parent
 SHARED_FILES = (
-    "core.py", "events.py", "rag.py", "chat_graph.py",
+    "core.py", "events.py", "rag.py", "chat_graph.py", "wiki_tool.py",
     "data/seoul_places.csv", "data/guide_palace.txt", "data/guide_hangang.txt",
 )
 
 
 def main():
+    shutil.copytree(ROOT_DIR / "wiki", API_DIR / "wiki", dirs_exist_ok=True)
     for name in SHARED_FILES:
         target = API_DIR / name
         target.parent.mkdir(parents=True, exist_ok=True)

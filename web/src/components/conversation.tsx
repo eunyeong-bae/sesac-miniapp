@@ -74,7 +74,7 @@ export function Conversation({ today, onSource }: ConversationProps) {
       {!messages.length && (
         <>
           <p className="text-[17px] leading-relaxed text-sub">
-            실시간 혼잡도와 날씨, 가는 방법, 고궁과 한강공원 이용 안내, 서울의 행사를 확인해 답해 드려요.
+            실시간 혼잡도와 날씨, 가는 방법, 장소별 이용 안내와 규칙, 서울의 행사를 확인해 답해 드려요.
           </p>
           <QuestionList questions={EXAMPLES} label="이렇게 물어보세요" />
         </>

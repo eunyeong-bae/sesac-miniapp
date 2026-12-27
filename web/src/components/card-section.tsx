@@ -30,7 +30,7 @@ function CardLink({ card }: { card: Card }) {
       <strong className="mt-3 line-clamp-2 text-[17px] leading-snug tracking-tight group-hover:underline">{card.title}</strong>
       <span className="mt-1 block text-[15px] leading-normal text-sub">
         {card.lines.map((line) => (
-          <span key={line} className="line-clamp-1">
+          <span key={line} className={line === card.zoneNotice ? "block" : "line-clamp-1"}>
             {line}
           </span>
         ))}

@@ -103,7 +103,7 @@ AGED_PERSON_PATTERN = re.compile(
 SPECIAL_FEE_PATTERN = re.compile(r"한복|임산부|임신|장애|유공|다자녀|단체|할인|통합|환불|취소")
 
 NOT_FOUND_MESSAGE = (
-    "안내 문서에서 답을 찾지 못했어요. 지금은 고궁과 한강공원의 이용 안내만 가지고 있어요.\n\n"
+    "안내 문서에서 답을 찾지 못했어요. 고궁, 한강공원, 국립중앙박물관, 어린이박물관, 서울대공원, 북촌한옥마을의 이용 안내를 찾아볼 수 있어요.\n\n"
     "고궁은 [궁능유적본부](https://royal.khs.go.kr), 한강공원은 [미래한강본부](https://hangang.seoul.go.kr)나 "
     "120 다산콜센터, 그 밖의 장소와 맛집, 행사는 [비짓서울](https://korean.visitseoul.net)에서 확인해 주세요."
 )

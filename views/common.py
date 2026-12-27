@@ -140,6 +140,10 @@ def render_metric_cards(summary, forecasts, key=""):
         )
     visit_state = summary.get("관람 상태", "관람 가능")
     visit_time = display_value(summary.get("추천 방문 시간")) if visit_state == "관람 가능" else visit_state
+    if notice := summary.get("구역 안내"):
+        if "추천 방문 시간" not in summary:
+            visit_time = "추천 시간 없음"
+        st.caption(notice)
     # 카드가 좁아 한 가지만 적습니다. 비나 눈 예보가 없으면 고궁은 입장 마감을 보여 줍니다.
     is_dry = summary.get("추천 시간 비·눈 예보", "없음") == "없음"
     visit_note = is_dry and summary.get("관람 짧은 안내") or visit_weather_text(summary)

@@ -27,6 +27,7 @@ export type Card = {
   badge: string;
   level: Level | null;
   lines: string[];
+  zoneNotice?: string | null;
   href: string | null;
   isExternal: boolean;
 };
@@ -100,7 +101,12 @@ function placeCard(place: PlaceNow): Card {
     title: place.name,
     badge: place.level ? `지금 ${place.level}` : "정보 없음",
     level: place.level,
-    lines: [placeLine(place), place.eventCount ? `행사 ${place.eventCount}개 진행 중` : ""].filter(Boolean),
+    zoneNotice: place.zoneNotice,
+    lines: [
+      ...(place.zoneNotice && place.bestHour === null ? [] : [placeLine(place)]),
+      place.zoneNotice ?? "",
+      place.eventCount ? `행사 ${place.eventCount}개 진행 중` : "",
+    ].filter(Boolean),
     href: `/places/${place.code}`,
     isExternal: false,
   };

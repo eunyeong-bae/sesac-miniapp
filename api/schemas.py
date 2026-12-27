@@ -114,6 +114,7 @@ class Access(Schema):
 
 
 class PlaceDetail(Place, Access):
+    zone_notice: str | None = None
     congestion: Congestion
     weather: Weather | None
     recommendation: Recommendation | None
@@ -125,6 +126,7 @@ class PlaceDetail(Place, Access):
 class PlaceNow(Place):
     """홈 카드에 쓰는 지금 상황입니다. 불러오지 못한 장소는 level이 None입니다."""
     level: Level | None
+    zone_notice: str | None = None
     good_now: bool  # 지금 여유롭고 비가 오지 않으며 들어갈 수 있습니다
     best_hour: int | None
     visit_state: str | None  # 고궁에만 있습니다
@@ -176,6 +178,7 @@ class Source(Schema):
 
 
 class PlaceCard(Place):
+    zone_notice: str | None = None
     level: Level | None
     temperature: str | None
     rain_forecast: str | None
@@ -213,7 +216,28 @@ class ToolUse(Schema):
     note: str
 
 
+class WikiLink(Schema):
+    label: str
+    url: str
+
+
+class WikiSource(Schema):
+    links: list[WikiLink]
+    checked: str
+
+
+class WikiDocument(Schema):
+    filename: str
+    sources: list[WikiSource]
+
+
+class WikiUse(Schema):
+    tool: Literal["read_wiki"]
+    documents: list[WikiDocument]
+
+
 class ChatReply(Schema):
+    wiki: WikiUse | None = None
     text: str
     is_error: bool = False
     place: PlaceCard | None = None
