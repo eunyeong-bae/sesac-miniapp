@@ -757,8 +757,9 @@ def minutes_text(minutes):
     return " ".join(part for part in (f"{hours}시간" if hours else "", f"{rest}분" if rest else "") if part)
 
 
-def make_parking_fee_tool(lots):
+def make_parking_fee_tool(lots, place_name=""):
     """장소 한 곳의 주차장(lots)으로 요금을 계산하는 도구를 만듭니다. 요금은 모델이 넘기지 않고 서울시 데이터에서 읽습니다."""
+    place_key = _normalize_place(place_name)
 
     @tool
     def calculate_parking_fee(minutes: int, parking_lot: str = "") -> dict:
@@ -770,6 +771,8 @@ def make_parking_fee_tool(lots):
         if not 0 < minutes <= MAX_PARKING_MINUTES:
             return {"오류": "주차 시간은 1분부터 24시간까지 계산할 수 있습니다."}
         name = _normalize_place(parking_lot)
+        if name.removesuffix("주차장") in place_key:
+            name = ""  # 모델이 장소 이름을 주차장 이름으로 넘기기도 합니다. 그러면 근처 주차장을 모두 보여 줍니다
         chosen = [lot for lot in lots if name in _normalize_place(lot["PRK_NM"])] if name else lots
         if not chosen:
             return {"오류": f"'{parking_lot}' 주차장이 없습니다.", "주차장 목록": [lot["PRK_NM"].strip() for lot in lots[:ACCESS_LIST_LIMIT]]}
@@ -1001,7 +1004,7 @@ def feature_access(place_code, place_name, topics=(), question=""):
     )
     tools = []
     if "주차" in selected and has_access_info(access, "주차"):
-        tools.append(make_parking_fee_tool(merge_parking_lots(citydata["PRK_STTS"])))
+        tools.append(make_parking_fee_tool(merge_parking_lots(citydata["PRK_STTS"]), place_name))
     answer, records = answer_with_tools(model, [
         SystemMessage(content=ACCESS_SYSTEM_PROMPT),
         HumanMessage(content=f"장소: {place_name}\n가는 방법 요약 데이터:\n{known}\n사용자 질문: {question or '어떻게 가면 좋아?'}"),

@@ -666,6 +666,10 @@ def test_parking_fee_tool():
 
     fee = core.make_parking_fee_tool([lot, museum])
     assert [row["값"] for row in fee.invoke({"minutes": 120})["결과"]] == ["8,640원", "8,000원"]
+    # 모델이 장소 이름을 주차장 이름으로 넘겨도 근처 주차장을 모두 계산하고, 정말 주차장을 말했으면 그곳만 계산합니다.
+    near = core.make_parking_fee_tool([{**lot, "PRK_NM": "DDP 공영주차장"}, museum], "DDP(동대문디자인플라자)")
+    for name, count in (("DDP", 2), ("DDP 주차장", 2), ("DDP(동대문디자인플라자)", 2), ("르웨스트", 1), ("DDP 공영주차장", 1)):
+        assert len(near.invoke({"minutes": 60, "parking_lot": name})["결과"]) == count, name
     assert "주차장 목록" in fee.invoke({"minutes": 120, "parking_lot": "없는 곳"}) and "오류" in fee.invoke({"minutes": 0})
 
     class FakeModel:
