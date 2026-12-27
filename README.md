@@ -344,3 +344,4 @@ Codex 가 파일을 바꿀 때마다 아래 표에 한 줄씩 더합니다(AGENT
 | 2026-12-27 | 시간대별 혼잡도까지 내려가면 눈이 내리지 않게 하기 | web/src/components/snow.tsx, CLAUDE.md | 소개 다음 구역이 화면 가운데에 오면 내리는 눈이 서서히 사라지고, 위로 돌아오면 다시 내리게 함 |
 | 2026-12-27 | 비도 시간대별 혼잡도부터 멈추고, 비 효과를 더 자연스럽게 바꾸기 | web/src/components/rain.tsx, web/src/components/particle-canvas.ts, web/src/components/snow.tsx, web/src/components/weather-effect.tsx, web/src/components/place-photos.tsx, web/src/components/visit-card.tsx, web/src/components/chat-widget.tsx, web/src/app/globals.css, CLAUDE.md | 물방울 그림과 허공의 물결을 없애고 가는 빗줄기가 사진, 카드, 버튼 윗면에 닿을 때만 작게 튀게 함. 비와 눈이 사라지는 동작을 한곳에서 맡게 함 |
 | 2026-12-27 | 고친 화면 배포하기 | CLAUDE.md, README.md | 새 화면과 API 서버의 배포 주소를 적고, 배포 전이라고 적힌 설명을 고침 |
+| 2026-12-27 | 아이폰 시뮬레이터로 확인하기 | web/src/components/site-header.tsx, CLAUDE.md | Safari에서 위쪽 검색창이 오른쪽 여백 없이 화면 끝까지 닿는 문제를 고침 |

@@ -22,7 +22,7 @@ export function SiteHeader({ showSearch = false, action, children }: Props) {
           <Form
             action="/"
             role="search"
-            className="flex min-h-[50px] flex-[0_1_400px] items-center gap-3 rounded-full bg-white pr-1.5 pl-6 shadow-field focus-within:outline-3 focus-within:outline-gold-800"
+            className="flex min-h-[50px] min-w-0 flex-[0_1_400px] items-center gap-3 rounded-full bg-white pr-1.5 pl-6 shadow-field focus-within:outline-3 focus-within:outline-gold-800"
           >
             <input
               name="q"
