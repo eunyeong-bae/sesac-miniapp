@@ -1,12 +1,15 @@
 """서울 나들이 타이밍 API 서버입니다. 화면(web/)이 이 서버에서 데이터를 받습니다."""
+import hmac
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -17,6 +20,7 @@ if (ROOT_DIR / "core.py").exists():
 
 import core  # noqa: E402
 from chat import answer_chat, list_events  # noqa: E402
+from limits import LimitReached, is_deployed, use_chat  # noqa: E402
 from places import build_detail, build_now  # noqa: E402
 from schemas import ChatRequest, ChatResponse, CityEvent, PlaceDetail, PlaceNow, PlacePoint  # noqa: E402
 
@@ -32,6 +36,20 @@ PLACES = {place["code"]: place for place in core.load_places()}
 @app.exception_handler(core.SeoulAPIError)
 def seoul_api_error(request: Request, error: core.SeoulAPIError):
     return JSONResponse({"detail": str(error)}, status_code=503)
+
+
+@app.exception_handler(LimitReached)
+def limit_reached(request: Request, error: LimitReached):
+    return JSONResponse({"detail": str(error), "canRetry": error.can_retry}, status_code=429)
+
+
+def check_proxy(secret):
+    """화면 서버를 거치지 않고 부르면 주소를 바꿔 가며 물을 수 있어 막습니다. 내 컴퓨터에서는 비밀값이 없어도 됩니다."""
+    expected = os.getenv("CHAT_PROXY_SECRET", "").strip()
+    if not expected and is_deployed():
+        raise HTTPException(503, "CHAT_PROXY_SECRET 설정이 필요합니다.")
+    if expected and not hmac.compare_digest(secret.encode(), expected.encode()):
+        raise HTTPException(403, "화면에서만 물어볼 수 있습니다.")
 
 
 def citydata_or_none(place):
@@ -92,9 +110,15 @@ def get_events() -> list[CityEvent]:
 
 
 @app.post("/chat")
-def post_chat(request: ChatRequest) -> ChatResponse:
+def post_chat(
+    request: ChatRequest,
+    x_chat_secret: Annotated[str, Header()] = "",
+    x_client_address: Annotated[str, Header()] = "",
+) -> ChatResponse:
+    check_proxy(x_chat_secret)
     if request.messages[-1].role != "user" or not request.messages[-1].text.strip():
         raise HTTPException(422, "질문을 적어 주세요.")
     if len(request.messages[-1].text) > 200:
         raise HTTPException(422, "질문은 200자까지 적을 수 있어요.")
+    use_chat(x_client_address)
     return answer_chat(request, PLACES, lambda place: known_summary(place["code"], int(time.time() // KNOWN_SECONDS)))

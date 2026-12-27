@@ -132,3 +132,6 @@ export type ChatRequest = {
 };
 
 export type ChatResponse = { replies: ChatReply[]; known: string[]; followUps: string[] };
+
+/** 질문 횟수를 넘었을 때(429)의 응답입니다. api/main.py의 limit_reached와 같은 모양입니다. */
+export type ChatLimit = { detail: string; canRetry: boolean };

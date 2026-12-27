@@ -37,11 +37,15 @@ export async function getEvents(): Promise<CityEvent[]> {
   return (await request("/events")) ?? [];
 }
 
-/** body는 ChatRequest를 JSON으로 바꾼 글입니다. */
-export function postChat(body: string) {
+/** body는 ChatRequest를 JSON으로 바꾼 글입니다. address는 한 사람의 질문 횟수를 세는 데만 씁니다. */
+export function postChat(body: string, address: string) {
   return fetch(`${API_URL}/chat`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      "x-chat-secret": process.env.CHAT_PROXY_SECRET ?? "", // API 서버가 이 화면에서 온 질문인지 확인합니다
+      "x-client-address": address,
+    },
     body,
     signal: AbortSignal.timeout(55_000),
   });

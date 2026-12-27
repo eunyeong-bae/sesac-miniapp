@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { ChatReply, ChatRequest, ChatResponse, PickTask } from "./types";
+import type { ChatLimit, ChatReply, ChatRequest, ChatResponse, PickTask } from "./types";
 
 export type UserMessage = { id: string; role: "user"; text: string };
 export type AssistantMessage = { id: string; role: "assistant"; replies: ChatReply[]; followUps: string[] };
@@ -63,12 +63,12 @@ function getSnapshot() {
 
 export const useChat = () => useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
 
-/** 답을 받지 못했을 때, 같은 질문을 다시 누를 수 있게 이어서 물어보기에 넣어 둡니다. */
-function failure(text: string, question: string): AssistantMessage {
+/** 답을 받지 못했을 때, 같은 질문을 다시 누를 수 있게 이어서 물어보기에 넣어 둡니다. 다시 물어도 안 되면 넣지 않습니다. */
+function failure(text: string, question: string, canRetry = true): AssistantMessage {
   const reply: ChatReply = {
     text, isError: true, place: null, access: null, ranking: [], rankedBy: null, events: [], eventTotal: 0, options: null, sources: [],
   };
-  return { id: crypto.randomUUID(), role: "assistant", replies: [reply], followUps: [question] };
+  return { id: crypto.randomUUID(), role: "assistant", replies: [reply], followUps: canRetry ? [question] : [] };
 }
 
 function history(messages: Message[]): ChatRequest["messages"] {
@@ -99,10 +99,15 @@ export async function ask(question: string, task: PickTask | null = null) {
       body: JSON.stringify(body),
       signal: current.signal,
     });
-    if (!response.ok) throw new Error(`대화 API가 ${response.status}로 응답했습니다.`);
-    const data: ChatResponse = await response.json();
-    answer = { id: crypto.randomUUID(), role: "assistant", replies: data.replies, followUps: data.followUps };
-    known = data.known;
+    if (response.status === 429) {
+      const limit: ChatLimit = await response.json();
+      answer = failure(limit.detail, text, limit.canRetry);
+    } else {
+      if (!response.ok) throw new Error(`대화 API가 ${response.status}로 응답했습니다.`);
+      const data: ChatResponse = await response.json();
+      answer = { id: crypto.randomUUID(), role: "assistant", replies: data.replies, followUps: data.followUps };
+      known = data.known;
+    }
   } catch (error) {
     if (current.signal.aborted) return;
     console.error(error);

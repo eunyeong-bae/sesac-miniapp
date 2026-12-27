@@ -6,8 +6,9 @@ const MAX_BYTES = 40_000;
 export async function POST(request: Request) {
   const text = await request.text();
   if (text.length > MAX_BYTES) return Response.json({ detail: "질문이 너무 길어요." }, { status: 413 });
+  const address = request.headers.get("x-real-ip") ?? ""; // Vercel이 넣는 값이라 브라우저에서 꾸밀 수 없습니다
   try {
-    const response = await postChat(text);
+    const response = await postChat(text, address);
     return new Response(response.body, {
       status: response.status,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
