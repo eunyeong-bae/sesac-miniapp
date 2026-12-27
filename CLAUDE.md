@@ -93,7 +93,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - 기능 2 `feature_2`: 후보 비교. `classify_condition`(Solar)이 조건의 종류(기본, 자동차, 대중교통, 교통 전체)만 고르고 `rank_places`로 순위를 Python이 계산하고,
     `with_structured_output(CompareResult)`로 장소별 comment / conclusion / out_of_scope 를 받음.
     반환값은 `(result, rank_info, summaries)`. 0곳 성공 시 result가 None, 실패 장소 수 안내 유지
-  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `CheckAccess`, `ComparePlaces`, `SearchGuide`, `GiveAdvice`, `AskPlace`, `MissingInfo`, `OutOfScope`)으로 쓸 기능과 장소 이름만 고르고,
+  - 챗봇: `route_question`이 tool calling(`CheckPlace`, `CheckAccess`, `ComparePlaces`, `SearchGuide`, `GiveAdvice`, `AskPlace`, `MissingInfo`, `OutOfScope`, 거리를 물을 때만 `CheckDistance`)으로 쓸 기능과 장소 이름만 고르고,
     `find_places`가 이름을 121곳 목록과 맞춘다. 실제 판정은 `feature_1`, `feature_2`가 한다
   - 가는 방법: `summarize_access`가 도로, 지하철, 주차, 따릉이를 요약하고 `feature_access`가 물은 항목만 Solar로 설명한다.
     `feature_1`의 네 번째 반환값도 같은 요약이다. 챗봇에서 여러 곳을 물으면
@@ -103,6 +103,10 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
     같은 모양으로 만들면 두 화면(`render_tool_results`, `ToolResult`)이 그대로 보여 준다. 도구 이름과 계산 과정(`풀이`)은 Streamlit에만 보여 주고 `api/`는 넘기지 않는다. 새 도구는 `TOOL_TITLES`에 제목을 넣는다
   - `calculate_parking_fee`: 요금은 모델이 넘기지 않고 데이터에서 읽는다. 기본 시간이나 추가 요금이 없으면 계산하지 않는다. 하루 최대 요금은 데이터에 없다.
     주차 시간을 말하지 않은 질문에는 부르지 않아야 한다(2026-12-27, 여덟 질문을 여섯 번씩 돌려 모두 맞음)
+    모델이 장소 이름을 `parking_lot`에 넣기도 해서("DDP"), 장소 이름이면 비운 것으로 본다
+  - `measure_distance`(`feature_distance`): 장소 좌표 사이의 직선거리. 걷는 시간은 알 수 없어 "15분"이 든 문장은 코드가 뺀다. 걸을 만한지는 `WALK_LEVELS`(1.5km, 3km)로 정한다.
+    묶인 장소의 좌표는 두 곳의 가운데라 700m까지 어긋나서, 궁 이름을 말하면 `SPOTS`의 입구 좌표를 쓴다(국문 관광정보, 2026-12-27 확인).
+    `CheckDistance`는 질문에 `DISTANCE_PATTERN`이 있을 때만 준다. 혼잡도나 날씨도 함께 물으면 `condition`을 채워 비교를 같이 실행한다
   - 상수: MODEL, TEMPERATURE=0.3, MAX_TOKENS=1200, SYSTEM_PROMPT, COMPARISON_SYSTEM_PROMPT,
     OUT_OF_SCOPE_MESSAGE="나들이와 관계없는 조건입니다."
 - 챗봇은 `tool_choice="required"`로 도구를 꼭 고른다. 고르지 않아도 되게 두면 이용 안내 답이 쌓인 대화에서 앞의 답을 흉내 내어
@@ -118,6 +122,10 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   - 한 곳 판단은 `live`에서 조회만 하고 설명은 `finish`에서 이용 안내 답을 넘겨 쓴다. 따로 쓰면 문 닫은 궁을 가기 좋다고 말할 수 있다
   - 이용 안내 답에 시각이나 쉬는 날이 있으면, 관람 시간을 반영하지 못하는 장소(`palace_visit`이 None이거나 입장 마감이 없음)는 추천 방문 시간을 Solar에 넘기지 않는다
   - `guide_graph`: 요금 계산 → 검색 → 답변 → 못 찾으면 `rewrite_query`로 한 번만 다시 찾기. `evaluate_guide.py`도 이 그래프를 쓴다
+  - 고궁의 도구는 `rag.py`에 있고 `guide_graph`의 첫 단계(`rag.tool_answer`)가 쓴다. `guide_tools`가 질문을 보고 필요한 도구만 준다. 다른 질문은 전과 같이 문서를 찾는다
+    - `palace_time_left`: 입장 마감과 문 닫는 시각(입장 마감 1시간 뒤, `CLOSE_AFTER_ENTRY`)까지 남은 시간. 지금 시각은 코드가 넣고 모델은 궁과 도착 시각만 넘긴다. "지금 가면 얼마나 볼 수 있어?"는 `time_left_query`가 문서 쪽으로 보낸다
+    - `calculate_palace_fee`: 사람 수나 나이를 말했을 때의 총 입장료. 궁과 후원은 코드가 질문에서 읽고 모델은 사람만 넘긴다. Solar는 나이를 말한 사람을 어른에 또 세거나 없는 아이를 세기도 해서,
+      질문과 맞지 않으면 `오류`로 돌려보내 다시 부르게 한다. 답에 총액이 빠지면 `check_total`이 붙인다. 한복, 할인처럼 나이만으로 정해지지 않는 질문은 문서에서 찾는다
   - 입장료와 주차를 함께 물으면 이용 안내 답이 "주차 요금은 없다"고 덧붙여 `drop_parking_apology`가 그 문장을 뺀다
   - 노드는 오류를 던지지 않고 답의 `error`에 담는다. 한쪽이 실패해도 다른 쪽을 보여 주기 위해서다. 화면에서 `explain_error`가 안내 문구로 바꾼다
   - 121곳에 없는 궁(창경궁 등)은 문서에서 한 번 찾아보고, 없으면 장소가 없다고 안내한다
@@ -153,7 +161,7 @@ AI Innovator 과정(SeSAC) 미니 앱. 서울시 실시간 도시데이터로 "�
   Solar는 답변이 말한 값만 뽑고(`extract_answer_values`, 요약 데이터는 보여 주지 않음) 데이터와의 비교는 코드가 한다(`find_mismatches`).
   Solar에 예/아니요를 맡기면 근거와 결론이 어긋난다(2026-12-16 비 오는 날 발생). 판정을 고치면 일부러 틀린 답변도 넣어 "아니요"가 나오는지 확인한다.
   검사용 Solar는 "17~23시 눈 예보"를 지금 오는 눈으로, "관람은 09:00에 시작"을 추천 시각으로 잘못 뽑기도 해서(2026-12-27 발생) `fix_misread_values`가 바로잡는다. 예보는 시각까지 데이터와 같을 때만 인정한다
-  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 그래프가 길을 고르는 테스트(`test_chat_graph`, Solar 없이 실행), 챗봇 질문 분류 37개, 도구 호출 4개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
+  rank_places·find_places·summarize_access·추천 방문 시간 단위 테스트와 그래프가 길을 고르는 테스트(`test_chat_graph`, Solar 없이 실행), 챗봇 질문 분류 41개, 도구 호출 11개, 이용 안내 답변 10개, 비교 조건 분류 6개(코드로 판정) 포함. 입력 3(빈 입력)은 다루지 않는다
 - `eval/golden_guide.json`: 이용 안내 골든셋 28문항(문서에 있음 23, 없음 5). `has`는 답에 있어야 할 말이고 안쪽 목록은 그중 하나면 된다.
   날짜에 따라 답이 바뀌므로 `now`로 시각을 고정한다. 문단 번호가 바뀌면 `doc_ids`도 고친다
 - `evaluate_guide.py`: 골든셋을 챗봇과 같은 순서로 돌려 코드로 채점한다(`uv run python evaluate_guide.py 이름`, 약 25초).
